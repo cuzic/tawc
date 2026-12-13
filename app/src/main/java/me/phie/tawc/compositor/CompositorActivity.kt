@@ -31,8 +31,6 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -98,7 +96,6 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     private var taskMetadataVersion = 0
 
     private var compositorService: CompositorService? = null
-    private var backCallback: Any? = null
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -177,7 +174,6 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         surfaceView.requestFocus()
         surfaceView.setOnTouchListener { _, event -> dispatchTouchToCompositor(event) }
         applyCompositorFullscreen(NativeBridge.fullscreenForActivity(activityId))
-        registerBackCallback()
         getSystemService(DisplayManager::class.java)
             .registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
 
@@ -239,7 +235,6 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         if (initialized) {
             getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
             surfaceView.removeCallbacks(scrollStopRunnable)
-            unregisterBackCallback()
             metadataScope.cancel()
             if (NativeBridge.activeInputConnection?.targetsView(surfaceView) == true) {
                 NativeBridge.activeInputConnection = null
@@ -259,8 +254,11 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         super.onDestroy()
     }
 
+    /** The only Back path: the manifest opts this Activity out of
+     *  predictive back, so Back arrives as a key (see
+     *  [TawcSurfaceView.hardwareKeyCode]) and lands here. */
     @Suppress("DEPRECATION")
-    @Deprecated("Deprecated in Android; kept for pre-OnBackInvoked dispatch.")
+    @Deprecated("Deprecated in Android; this Activity opts out of predictive back.")
     override fun onBackPressed() {
         if (initialized) {
             if (backClosesSplash()) return
@@ -380,8 +378,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /**
-     * Dev-broker Back dispatch: same entry the system OnBackInvoked
-     * callback (API 33+) and legacy [onBackPressed] route into.
+     * Dev-broker Back dispatch: same entry [onBackPressed] routes into.
      */
     internal fun dispatchBackForDev(): Boolean {
         if (!initialized) return false
@@ -527,33 +524,6 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
 
     private fun taskIconSizePx(): Int = (TASK_ICON_SIZE_DP * resources.displayMetrics.density).toInt()
 
-    private fun registerBackCallback() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        registerBackCallbackApi33()
-    }
-
-    private fun unregisterBackCallback() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        unregisterBackCallbackApi33()
-    }
-
-    private fun registerBackCallbackApi33() {
-        val callback = OnBackInvokedCallback {
-            if (initialized && !backClosesSplash()) back()
-        }
-        backCallback = callback
-        onBackInvokedDispatcher.registerOnBackInvokedCallback(
-            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-            callback,
-        )
-    }
-
-    private fun unregisterBackCallbackApi33() {
-        val callback = backCallback as? OnBackInvokedCallback ?: return
-        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
-        backCallback = null
-    }
-
     /**
      * Custom SurfaceView that provides our InputConnection to the IME.
      * This makes the view act as a text input target for Gboard.
@@ -639,13 +609,30 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
                 KeyEvent.ACTION_UP -> false
                 else -> return false
             }
+            if (pressed) compositorService?.onHardwareKey(event)
             return NativeBridge.nativeOnHardwareKeyEvent(
                 activityId,
-                event.keyCode,
+                hardwareKeyCode(event),
                 pressed,
                 event.repeatCount,
             )
         }
+
+        /**
+         * Some keyboard layouts (Xiaomi's) send the Esc key as Back;
+         * Wayland apps get Escape. Other Backs (gesture, nav bar) stay
+         * unmapped and reach [onBackPressed]. Needs the manifest's
+         * predictive-back opt-out: with it on, Android never delivers Back
+         * as a key.
+         */
+        private fun hardwareKeyCode(event: KeyEvent): Int =
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && event.scanCode == SCANCODE_ESC &&
+                event.device?.isVirtual == false
+            ) {
+                KeyEvent.KEYCODE_ESCAPE
+            } else {
+                event.keyCode
+            }
     }
 
     private fun dispatchTouchToCompositor(event: MotionEvent): Boolean {
@@ -1111,6 +1098,9 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         private const val POINTER_KIND_MOTION = 0
         private const val POINTER_KIND_BUTTON = 1
         private const val POINTER_KIND_AXIS = 2
+
+        /** Linux `KEY_ESC`, a hardware key event's scan code. */
+        private const val SCANCODE_ESC = 1
 
         /** The five mouse buttons the compositor maps to evdev `BTN_*`. */
         private const val MOUSE_BUTTON_MASK =
