@@ -328,7 +328,7 @@ fn test_test_init_resets_settings_and_closes_existing_clients() {
 
     assert_eq!(adb::get_output_scale().expect("get reset output scale"), 2.0);
     assert!(adb::get_xwayland().expect("get reset xwayland"));
-    assert_eq!(adb::get_pointer_emulation().expect("get reset pointer emulation"), "hover");
+    assert_eq!(adb::get_pointer_emulation().expect("get reset pointer emulation"), "none");
 
     let mut app = start_wayland_debug_scale(BACKEND, "");
     app.wait_for_tag_value("SCALE_CHANGED", "2.00", TIMEOUT)

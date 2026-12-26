@@ -365,11 +365,7 @@ fn test_dialog_close_returns_focus_to_parent() {
             .filter(|label| *label == "toplevel")
             .count();
 
-        // The scene is fullscreen, and Back leaves fullscreen first.
-        let output = adb::back().expect("back");
-        assert!(output.status.success(), "back failed: {output:?}");
-        app.wait_for_tag_value("CONFIGURE_STATE", "maximized", TIMEOUT)
-            .expect("first Back leaves fullscreen");
+        // Saya: no immersive toggle to leave first; Back goes to the dialog.
         let output = adb::back().expect("back");
         assert!(output.status.success(), "back failed: {output:?}");
         app.wait_for_tag_count("DIALOG_CLOSED", 1, TIMEOUT).expect("dialog closed by Back");

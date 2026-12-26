@@ -29,53 +29,44 @@ fn press_back(label: &str) {
 }
 
 #[test]
-fn test_xdg_configure_state_maximized_vs_fullscreen() {
+fn test_xdg_configure_state_always_fullscreen() {
+    // Saya: top-level windows stay xdg-fullscreen (Chrome --kiosk needs it);
+    // the compositor only changes their size.
     tawc_integration::helpers::test_init();
     let binary = ensure_wayland_debug_app();
 
     let mut normal = DebugApp::start(BACKEND, &binary, "scale", "")
         .expect("start non-fullscreen debug app");
     normal
-        .wait_for_tag_value("CONFIGURE_STATE", "maximized", TIMEOUT)
-        .expect("non-fullscreen app should be configured maximized");
+        .wait_for_tag_value("CONFIGURE_STATE", "fullscreen", TIMEOUT)
+        .expect("non-fullscreen app should still be configured fullscreen");
     assert!(
         normal
             .payloads_with_tag("CONFIGURE_STATE")
             .iter()
-            .all(|s| s != "fullscreen"),
-        "non-fullscreen app received fullscreen configure"
+            .all(|s| s != "maximized"),
+        "app received a maximized configure"
     );
     normal.stop().expect("normal debug app failed to stop cleanly");
-    assert_compositor_clean();
-
-    let mut fullscreen = start_wayland_debug_touch(BACKEND, WAYLAND_DEBUG_ENV);
-    fullscreen
-        .wait_for_tag_value("CONFIGURE_STATE", "fullscreen", TIMEOUT)
-        .expect("fullscreen-requesting app should be configured fullscreen");
-    fullscreen
-        .stop()
-        .expect("fullscreen debug app failed to stop cleanly");
     assert_compositor_clean();
 }
 
 #[test]
-fn test_back_restores_fullscreen_then_sends_back_key() {
+fn test_back_sends_back_key_without_leaving_fullscreen() {
+    // Saya: a client's fullscreen request does not make the Activity
+    // immersive, so the first Back goes straight to the client.
     tawc_integration::helpers::test_init();
     let mut app = start_wayland_debug_touch(BACKEND, WAYLAND_DEBUG_ENV);
     app.wait_for_tag_value("CONFIGURE_STATE", "fullscreen", TIMEOUT)
         .expect("fullscreen-requesting app should be configured fullscreen");
 
     press_back("input back");
-    app.wait_for_tag_value("CONFIGURE_STATE", "maximized", TIMEOUT)
-        .expect("back should restore fullscreen app to maximized");
-    assert!(
-        app.payloads_with_tag("KEY").iter().all(|s| s != "158"),
-        "first back should restore fullscreen, not inject KEY_BACK"
-    );
-
-    press_back("second input back");
     app.wait_for_tag_value("KEY", "158", TIMEOUT)
-        .expect("second back should inject KEY_BACK");
+        .expect("first back should inject KEY_BACK");
+    assert!(
+        app.payloads_with_tag("CONFIGURE_STATE").iter().all(|s| s != "maximized"),
+        "back must not leave fullscreen"
+    );
 
     app.stop()
         .expect("fullscreen debug app failed to stop cleanly");

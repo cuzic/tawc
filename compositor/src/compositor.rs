@@ -1030,12 +1030,19 @@ fn xdg_toplevel_metadata(toplevel: &ToplevelSurface) -> (String, String) {
     })
 }
 
+/// Saya: Chrome runs with `--kiosk`, which only stays kiosk (no tab strip, no
+/// 500px minimum width) while xdg_toplevel says Fullscreen. Top-level windows
+/// are therefore always Fullscreen; the Activity's immersive mode is driven by
+/// the app (page fullscreen comes over the bridge), and only the size changes.
+pub const KIOSK_TOPLEVELS: bool = true;
+
 pub fn set_toplevel_fullscreen_state(
     toplevel: &ToplevelSurface,
     fullscreen: bool,
     output: Option<wl_output::WlOutput>,
 ) {
     use wayland_protocols::xdg::shell::server::xdg_toplevel::State as XdgState;
+    let fullscreen = fullscreen || KIOSK_TOPLEVELS;
 
     let child = toplevel.parent().is_some();
     toplevel.with_pending_state(|state| {
@@ -1261,6 +1268,11 @@ impl XdgShellHandler for TawcState {
     }
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<wl_output::WlOutput>) {
+        if KIOSK_TOPLEVELS {
+            // The compositor owns size and state: answer with the current one.
+            surface.send_configure();
+            return;
+        }
         let host_id = self.desktop.assigned_host(surface.wl_surface()).cloned();
         if let Some(host_id) = host_id {
             self.set_host_fullscreen(&host_id, true);
@@ -1272,6 +1284,10 @@ impl XdgShellHandler for TawcState {
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        if KIOSK_TOPLEVELS {
+            surface.send_configure();
+            return;
+        }
         let host_id = self.desktop.assigned_host(surface.wl_surface()).cloned();
         if let Some(host_id) = host_id {
             self.set_host_fullscreen(&host_id, false);

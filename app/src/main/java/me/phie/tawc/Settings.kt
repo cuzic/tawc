@@ -353,7 +353,9 @@ enum class PointerEmulation(val key: String) {
     FULL("full");
 
     companion object {
-        val DEFAULT = HOVER
+        // Saya: Chrome handles wl_touch itself (tap, scroll, pinch, long press); a
+        // hovering pointer would make sites show hover-only UI.
+        val DEFAULT = NONE
 
         fun fromKeyOrNull(key: String?): PointerEmulation? = entries.firstOrNull { it.key == key }
     }
