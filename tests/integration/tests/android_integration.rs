@@ -3,9 +3,8 @@
 //! observes the expected compositor behavior.
 
 use tawc_integration::adb;
-use tawc_integration::debug_app::DebugApp;
 use tawc_integration::helpers::{
-    assert_compositor_clean, ensure_wayland_debug_app, start_wayland_debug_popup_switch,
+    assert_compositor_clean, start_wayland_debug_popup_switch,
     start_wayland_debug_touch, TIMEOUT,
 };
 use tawc_integration::GraphicsBackend;
@@ -26,29 +25,6 @@ fn inject_touch(kind: &str) {
 fn press_back(label: &str) {
     // adb::back() only returns Ok on broker success.
     adb::back().unwrap_or_else(|e| panic!("{label}: {e}"));
-}
-
-#[test]
-fn test_xdg_configure_state_always_fullscreen() {
-    // Saya: top-level windows stay xdg-fullscreen (Chrome --kiosk needs it);
-    // the compositor only changes their size.
-    tawc_integration::helpers::test_init();
-    let binary = ensure_wayland_debug_app();
-
-    let mut normal = DebugApp::start(BACKEND, &binary, "scale", "")
-        .expect("start non-fullscreen debug app");
-    normal
-        .wait_for_tag_value("CONFIGURE_STATE", "fullscreen", TIMEOUT)
-        .expect("non-fullscreen app should still be configured fullscreen");
-    assert!(
-        normal
-            .payloads_with_tag("CONFIGURE_STATE")
-            .iter()
-            .all(|s| s != "maximized"),
-        "app received a maximized configure"
-    );
-    normal.stop().expect("normal debug app failed to stop cleanly");
-    assert_compositor_clean();
 }
 
 #[test]

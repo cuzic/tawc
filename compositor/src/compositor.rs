@@ -1269,8 +1269,11 @@ impl XdgShellHandler for TawcState {
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<wl_output::WlOutput>) {
         if KIOSK_TOPLEVELS {
-            // The compositor owns size and state: answer with the current one.
-            surface.send_configure();
+            // The compositor owns size and state: answer with the current one,
+            // but not before the initial configure, which carries the size.
+            if surface.is_initial_configure_sent() {
+                surface.send_configure();
+            }
             return;
         }
         let host_id = self.desktop.assigned_host(surface.wl_surface()).cloned();
@@ -1285,7 +1288,9 @@ impl XdgShellHandler for TawcState {
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
         if KIOSK_TOPLEVELS {
-            surface.send_configure();
+            if surface.is_initial_configure_sent() {
+                surface.send_configure();
+            }
             return;
         }
         let host_id = self.desktop.assigned_host(surface.wl_surface()).cloned();

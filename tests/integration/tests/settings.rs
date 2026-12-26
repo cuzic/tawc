@@ -445,22 +445,24 @@ fn set_scale_and_expect(app: &tawc_integration::debug_app::DebugApp, scale: f32)
 }
 
 #[test]
-fn test_xdg_configure_state_maximized_vs_fullscreen() {
+fn test_xdg_configure_state_always_fullscreen() {
+    // Saya: top-level windows stay xdg-fullscreen whether or not they ask
+    // (Chrome --kiosk needs it); the compositor only changes their size.
     tawc_integration::helpers::test_init();
     let binary = ensure_wayland_debug_app();
 
     let mut normal = DebugApp::start(BACKEND, &binary, "scale", "")
         .expect("start non-fullscreen debug app");
     normal
-        .wait_for_tag_value("CONFIGURE_STATE", "maximized", TIMEOUT)
-        .expect("non-fullscreen app should be configured maximized");
+        .wait_for_tag_value("CONFIGURE_STATE", "fullscreen", TIMEOUT)
+        .expect("non-fullscreen app should still be configured fullscreen");
     normal
         .wait_for_tag_value("CONFIGURE_ACTIVE", "1", TIMEOUT)
         .expect("non-fullscreen app should be configured active");
     assert_first_configure_size_matches_state(&normal, "non-fullscreen app");
     assert!(
-        normal.payloads_with_tag("CONFIGURE_STATE").iter().all(|s| s != "fullscreen"),
-        "non-fullscreen app received fullscreen configure"
+        normal.payloads_with_tag("CONFIGURE_STATE").iter().all(|s| s != "maximized"),
+        "non-fullscreen app received a maximized configure"
     );
     normal.stop().expect("normal debug app failed to stop cleanly");
     assert_compositor_clean();
