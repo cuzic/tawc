@@ -76,6 +76,8 @@ internal object RootfsEnv {
         // clients honour absolute WAYLAND_DISPLAY directly, no /tmp
         // symlink needed.
         put("WAYLAND_DISPLAY", "/usr/share/tawc/wayland-0")
+        // Saya: where bridge-host (started by Chrome) reaches the app.
+        put("BRIDGE_SOCK", "/usr/share/tawc/saya-bridge.sock")
         put("XDG_RUNTIME_DIR", "/tmp")
         when (backend) {
             GraphicsBackend.LIBHYBRIS -> {

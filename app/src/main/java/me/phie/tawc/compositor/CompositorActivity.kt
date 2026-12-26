@@ -235,7 +235,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     override fun onBackPressed() {
         if (initialized) {
             if (backClosesSplash()) return
-            NativeBridge.nativeOnBackPressed(activityId)
+            back()
         } else {
             super.onBackPressed()
         }
@@ -325,6 +325,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (hasFocus) me.phie.tawc.saya.SayaBridge.activityId = activityId
         super.onWindowFocusChanged(hasFocus)
         if (!initialized) return
         if (hasFocus) {
@@ -352,11 +353,16 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
      */
     internal fun dispatchBackForDev(): Boolean {
         if (!initialized) return false
-        NativeBridge.nativeOnBackPressed(activityId)
+        back()
         return true
     }
 
     internal fun activityIdForDev(): String = activityId
+
+    /** Back: Saya leaves page fullscreen first, otherwise the compositor's Back. */
+    private fun back() {
+        if (!me.phie.tawc.saya.SayaBridge.onBack()) NativeBridge.nativeOnBackPressed(activityId)
+    }
 
     internal fun updateEditableTextFromCompositor(
         text: String,
@@ -486,7 +492,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
 
     private fun registerBackCallbackApi33() {
         val callback = OnBackInvokedCallback {
-            if (initialized && !backClosesSplash()) NativeBridge.nativeOnBackPressed(activityId)
+            if (initialized && !backClosesSplash()) back()
         }
         backCallback = callback
         onBackInvokedDispatcher.registerOnBackInvokedCallback(

@@ -1,0 +1,126 @@
+package me.phie.tawc.saya
+
+import android.net.LocalServerSocket
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.util.Log
+import me.phie.tawc.compositor.NativeBridge
+import org.json.JSONObject
+import java.io.DataInputStream
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+/**
+ * Saya's end of the Chrome bridge. Chrome's bridge extension starts
+ * bridge-host over Native Messaging; bridge-host connects here (the rootfs
+ * sees this socket as `/usr/share/tawc/saya-bridge.sock`, passed in
+ * `BRIDGE_SOCK`). Frames are a 4-byte little-endian length plus JSON:
+ * commands `{id, op, args}` go out, replies `{id, ok, ...}` and events
+ * `{event, ...}` come in.
+ *
+ * Page fullscreen is only visible here (Chrome --kiosk never asks the
+ * compositor), so this drives the Activity's immersive mode, and Back
+ * leaves page fullscreen before anything else.
+ */
+object SayaBridge {
+    private const val TAG = "saya"
+    const val SOCKET_NAME = "saya-bridge.sock"
+
+    /** The compositor Activity that last had window focus (Chrome's). */
+    @Volatile var activityId: String? = null
+    @Volatile var pageFullscreen = false
+        private set
+    @Volatile private var out: OutputStream? = null
+    private val nextId = AtomicInteger()
+    private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "saya-bridge-write") }
+
+    fun start(shareDir: File) {
+        thread(name = "saya-bridge", isDaemon = true) {
+            try {
+                serve(File(shareDir, SOCKET_NAME))
+            } catch (e: IOException) {
+                Log.w(TAG, "bridge socket failed", e)
+            }
+        }
+    }
+
+    private fun serve(path: File) {
+        path.delete()
+        val bound = LocalSocket(LocalSocket.SOCKET_STREAM)
+        bound.bind(LocalSocketAddress(path.path, LocalSocketAddress.Namespace.FILESYSTEM))
+        val server = LocalServerSocket(bound.fileDescriptor)
+        Log.i(TAG, "bridge listening at $path")
+        while (true) {
+            val conn = server.accept()
+            thread(name = "saya-bridge-conn", isDaemon = true) { handle(conn) }
+        }
+    }
+
+    private fun handle(conn: LocalSocket) {
+        val stream = conn.outputStream
+        out = stream // the newest bridge-host wins; Chrome restarts it on reconnect
+        try {
+            val input = DataInputStream(conn.inputStream)
+            while (true) {
+                val len = Integer.reverseBytes(input.readInt())
+                if (len < 0 || len > MAX_FRAME) throw IOException("bad frame length $len")
+                val buf = ByteArray(len)
+                input.readFully(buf)
+                onMessage(JSONObject(String(buf, Charsets.UTF_8)))
+            }
+        } catch (e: IOException) {
+            Log.i(TAG, "bridge connection closed: ${e.message}")
+        } catch (e: org.json.JSONException) {
+            Log.w(TAG, "bad bridge message", e)
+        } finally {
+            if (out === stream) {
+                out = null
+                setPageFullscreen(false)
+            }
+            conn.close()
+        }
+    }
+
+    private fun onMessage(m: JSONObject) {
+        when (m.optString("event")) {
+            "page.fullscreen" -> setPageFullscreen(m.optBoolean("value"))
+            "" -> if (!m.optBoolean("ok", true)) Log.w(TAG, "bridge op ${m.opt("id")} failed: ${m.opt("error")}")
+        }
+    }
+
+    private fun setPageFullscreen(value: Boolean) {
+        if (pageFullscreen == value) return
+        pageFullscreen = value
+        activityId?.let { NativeBridge.setActivityFullscreen(it, value) }
+    }
+
+    /** Send a command; replies only show up in the log for now. */
+    fun send(op: String, args: JSONObject = JSONObject()): Boolean {
+        val o = out ?: return false
+        val body = JSONObject().put("id", nextId.incrementAndGet()).put("op", op).put("args", args)
+            .toString().toByteArray(Charsets.UTF_8)
+        writer.execute {
+            try {
+                synchronized(o) {
+                    o.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(body.size).array())
+                    o.write(body)
+                    o.flush()
+                }
+            } catch (e: IOException) {
+                Log.w(TAG, "bridge write failed", e)
+            }
+        }
+        return true
+    }
+
+    /** Back while the page is fullscreen leaves fullscreen. Returns true when handled. */
+    fun onBack(): Boolean = pageFullscreen && send("page.exitFullscreen")
+
+    private const val MAX_FRAME = 16 shl 20
+}
