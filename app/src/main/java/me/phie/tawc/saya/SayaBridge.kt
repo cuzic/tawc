@@ -3,6 +3,8 @@ package me.phie.tawc.saya
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import me.phie.tawc.compositor.NativeBridge
 import org.json.JSONObject
@@ -12,6 +14,7 @@ import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -37,6 +40,11 @@ object SayaBridge {
     @Volatile var pageFullscreen = false
         private set
     @Volatile private var out: OutputStream? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val pending = ConcurrentHashMap<Int, (JSONObject) -> Unit>()
+
+    /** The active tab's URL and title, for the address bar (called on the main thread). */
+    @Volatile var onActiveTab: ((url: String, title: String) -> Unit)? = null
     private val nextId = AtomicInteger()
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "saya-bridge-write") }
 
@@ -90,8 +98,19 @@ object SayaBridge {
     private fun onMessage(m: JSONObject) {
         when (m.optString("event")) {
             "page.fullscreen" -> setPageFullscreen(m.optBoolean("value"))
-            "" -> if (!m.optBoolean("ok", true)) Log.w(TAG, "bridge op ${m.opt("id")} failed: ${m.opt("error")}")
+            "tab.activated" -> m.optJSONObject("tab")?.let(::activeTab)
+            "tab.updated" -> m.optJSONObject("tab")?.takeIf { it.optBoolean("active") }?.let(::activeTab)
+            "" -> {
+                if (!m.optBoolean("ok", true)) Log.w(TAG, "bridge op ${m.opt("id")} failed: ${m.opt("error")}")
+                pending.remove(m.optInt("id"))?.let { cb -> main.post { cb(m) } }
+            }
         }
+    }
+
+    private fun activeTab(tab: JSONObject) {
+        val url = tab.optString("url")
+        val title = tab.optString("title")
+        main.post { onActiveTab?.invoke(url, title) }
     }
 
     private fun setPageFullscreen(value: Boolean) {
@@ -100,10 +119,12 @@ object SayaBridge {
         activityId?.let { NativeBridge.setActivityFullscreen(it, value) }
     }
 
-    /** Send a command; replies only show up in the log for now. */
-    fun send(op: String, args: JSONObject = JSONObject()): Boolean {
+    /** Send a command. [reply] gets `{id, ok, result | error}` on the main thread. */
+    fun send(op: String, args: JSONObject = JSONObject(), reply: ((JSONObject) -> Unit)? = null): Boolean {
         val o = out ?: return false
-        val body = JSONObject().put("id", nextId.incrementAndGet()).put("op", op).put("args", args)
+        val id = nextId.incrementAndGet()
+        if (reply != null) pending[id] = reply
+        val body = JSONObject().put("id", id).put("op", op).put("args", args)
             .toString().toByteArray(Charsets.UTF_8)
         writer.execute {
             try {

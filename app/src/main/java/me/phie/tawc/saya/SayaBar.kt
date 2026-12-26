@@ -1,0 +1,122 @@
+package me.phie.tawc.saya
+
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Color
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import org.json.JSONObject
+
+/**
+ * Saya's native bar under Chrome: back, forward, the address field,
+ * reload and the tab list. Everything goes to Chrome through [SayaBridge];
+ * Chrome itself runs --kiosk, so this is the only browser UI.
+ */
+class SayaBar(context: Context) : LinearLayout(context) {
+    private val address = EditText(context)
+    private var keyboardOnFocus = false
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setBackgroundColor(Color.rgb(32, 33, 36))
+        val pad = dp(4)
+        setPadding(pad, pad, pad, pad)
+
+        addView(button("‹", "戻る") { SayaBridge.send("page.back") })
+        addView(button("›", "進む") { SayaBridge.send("page.forward") })
+        address.apply {
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setSelectAllOnFocus(true)
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            hint = "URL または検索語"
+            textSize = 15f
+            contentDescription = "アドレス"
+            setOnEditorActionListener { _, action, event ->
+                val go = action == EditorInfo.IME_ACTION_GO ||
+                    (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+                if (go) open(text.toString())
+                go
+            }
+        }
+        addView(address, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(button("↻", "再読み込み") { SayaBridge.send("page.reload") })
+        addView(button("▢", "タブ") { showTabs() })
+
+        SayaBridge.onActiveTab = { url, _ -> if (!address.hasFocus()) address.setText(url) }
+    }
+
+    private fun open(text: String) {
+        val url = SayaUrl.toUrl(text) ?: return
+        SayaBridge.send("page.open", JSONObject().put("url", url))
+        address.clearFocus()
+        context.getSystemService(InputMethodManager::class.java)
+            .hideSoftInputFromWindow(address.windowToken, 0)
+    }
+
+    private fun showTabs() {
+        SayaBridge.send("tabs.list") { reply ->
+            val tabs = reply.optJSONArray("result") ?: return@send
+            val items = (0 until tabs.length()).map { tabs.getJSONObject(it) }
+            val labels = items.map { t ->
+                (if (t.optBoolean("active")) "● " else "") + t.optString("title").ifBlank { t.optString("url") }
+            } + "＋ 新しいタブ"
+            AlertDialog.Builder(context)
+                .setTitle("タブ")
+                .setItems(labels.toTypedArray()) { _, which ->
+                    if (which == items.size) {
+                        SayaBridge.send("tabs.create", JSONObject().put("url", "about:blank"))
+                        address.setText("")
+                        address.requestFocus()
+                        keyboardOnFocus = true // shown once the dialog hands window focus back
+                    } else {
+                        SayaBridge.send("tabs.activate", JSONObject().put("id", items[which].getInt("id")))
+                    }
+                }
+                .setNegativeButton("閉じる", null)
+                .show()
+        }
+    }
+
+    private fun button(label: String, description: String, onClick: () -> Unit) = Button(context).apply {
+        text = label
+        contentDescription = description
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+        setTextColor(Color.WHITE)
+        setBackgroundColor(Color.TRANSPARENT)
+        minWidth = dp(44)
+        minimumWidth = dp(44)
+        setPadding(0, 0, 0, 0)
+        layoutParams = LayoutParams(dp(44), dp(44))
+        setOnClickListener { onClick() }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus && keyboardOnFocus) {
+            keyboardOnFocus = false
+            address.post { context.getSystemService(InputMethodManager::class.java).showSoftInput(address, 0) }
+        }
+    }
+
+    /** The address field is being edited, so the compositor must leave the keyboard alone. */
+    fun editing() = address.hasFocus()
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /** Hidden while the page is fullscreen (immersive). */
+    fun setImmersive(immersive: Boolean) {
+        visibility = if (immersive) View.GONE else View.VISIBLE
+    }
+}

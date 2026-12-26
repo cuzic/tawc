@@ -67,6 +67,7 @@ import java.io.File
  */
 class CompositorActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var rootView: FrameLayout
+    private lateinit var sayaBar: me.phie.tawc.saya.SayaBar
     private lateinit var surfaceView: SurfaceView
 
     /** Last mouse button mask seen from a mouse-source MotionEvent. Android
@@ -143,9 +144,20 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         bindService(serviceIntent, serviceConnection, Context.BIND_AUTO_CREATE)
 
         surfaceView = TawcSurfaceView(this)
+        // shortcut: every compositor window gets the bar; fine while Chrome is the only toplevel, revisit for popups/dialogs.
+        sayaBar = me.phie.tawc.saya.SayaBar(this)
         rootView = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            addView(surfaceView, FrameLayout.LayoutParams(
+            addView(android.widget.LinearLayout(context).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                addView(surfaceView, android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
+                ))
+                addView(sayaBar, android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                ))
+            }, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
             ))
@@ -329,7 +341,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         super.onWindowFocusChanged(hasFocus)
         if (!initialized) return
         if (hasFocus) {
-            surfaceView.requestFocus()
+            if (!sayaBar.editing()) surfaceView.requestFocus()
             applyCompositorFullscreen(compositorFullscreen)
             // Copies made in other apps don't fire the clip-changed
             // listener while we're backgrounded (Android 10+); catch up.
@@ -445,6 +457,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
 
     private fun applyCompositorFullscreen(fullscreen: Boolean) {
         compositorFullscreen = fullscreen
+        if (::sayaBar.isInitialized) sayaBar.setImmersive(fullscreen)
         if (fullscreen) {
             window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
         } else {
