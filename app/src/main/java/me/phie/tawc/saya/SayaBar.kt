@@ -72,8 +72,8 @@ class SayaBar(context: Context) : LinearLayout(context) {
             val labels = items.map { t ->
                 (if (t.optBoolean("active")) "● " else "") + t.optString("title").ifBlank { t.optString("url") }
             } + "＋ 新しいタブ"
-            AlertDialog.Builder(context)
-                .setTitle("タブ")
+            val dialog = AlertDialog.Builder(context)
+                .setTitle("タブ（長押しで閉じる）")
                 .setItems(labels.toTypedArray()) { _, which ->
                     if (which == items.size) {
                         SayaBridge.send("tabs.create", JSONObject().put("url", "about:blank"))
@@ -86,6 +86,12 @@ class SayaBar(context: Context) : LinearLayout(context) {
                 }
                 .setNegativeButton("閉じる", null)
                 .show()
+            dialog.listView.setOnItemLongClickListener { _, _, which, _ ->
+                if (which >= items.size) return@setOnItemLongClickListener false
+                SayaBridge.send("tabs.close", JSONObject().put("id", items[which].getInt("id")))
+                dialog.dismiss()
+                true
+            }
         }
     }
 
