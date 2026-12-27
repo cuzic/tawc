@@ -698,14 +698,24 @@ object NativeBridge {
      * `(EditorInfo.inputType, imeOptions-flags)`. Caches the values and
      * asks the IME to rebuild its connection so the next
      * `onCreateInputConnection` carries the new EditorInfo (URL bar →
-     * URL keyboard, etc.). Compositor dedupes; we don't repeat the dedupe
-     * here.
+     * URL keyboard, etc.). Compositor dedupes exact repeats.
+     *
+     * A change in the capitalisation flags alone only updates the cache:
+     * Chrome flips CAP_SENTENCES as the field goes from empty to non-empty,
+     * and restarting then tears down the IME's composition mid-word
+     * (SwiftKey's Japanese input doubled or dropped the first kana).
+     * Android's own editors don't restart for caps either.
      */
     @JvmStatic
     fun onContentTypeChanged(activityId: String, inputType: Int, imeFlags: Int) {
-        synchronized(imeEditorInfoByActivity) {
-            imeEditorInfoByActivity[activityId] = inputType to imeFlags
+        val prev = synchronized(imeEditorInfoByActivity) {
+            imeEditorInfoByActivity.put(activityId, inputType to imeFlags)
         }
+        val caps = EditorInfo.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+            EditorInfo.TYPE_TEXT_FLAG_CAP_WORDS or EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES
+        if (prev != null && prev.second == imeFlags &&
+            (prev.first and caps.inv()) == (inputType and caps.inv())
+        ) return
         mainHandler.post {
             serviceRef?.get()
                 ?.getActivity(activityId)
