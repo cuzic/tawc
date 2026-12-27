@@ -58,6 +58,6 @@ UNEXPLAINED CLAUDESLOP
 </details>
 
 ## Licensing
-All code outside of `deps/` is MIT ([LICENSE.MIT](LICENSE.MIT)). There's some GPLv3 code in the vendored dependencies (termux-shared's extra-keys widget), so the project as a whole is GPLv3 ([LICENSE](LICENSE)).
+All code outside of `deps/` is MIT ([LICENSE](LICENSE)), and so is the app: this fork leaves out termux's GPLv3 extra-keys row, which made upstream's APK GPLv3 (see [notes/licensing.md](notes/licensing.md)).
 
 Per-component attribution for everything bundled in the app is in-app under Settings → About → Licenses.

@@ -762,16 +762,15 @@ scripts/gen-third-party-licenses.sh
 
 Regenerates `app/src/main/assets/licenses.json`, the data behind
 Settings > About > "Licenses" (`LicensesActivity` and
-`LicenseSectionActivity`). The distributed APK is GPLv3 (termux-shared's
-extra-keys widget), and the permissive licenses on everything else
-require their notices to ship with the binary — this asset is how both
-obligations are met. See [licensing.md](licensing.md).
+`LicenseSectionActivity`). The APK is MIT, and the permissive licenses on
+everything it bundles require their notices to ship with the binary —
+this asset is how that is met. See [licensing.md](licensing.md).
 
 Regular builds never run it: the output is checked in. Re-run it after
 changing a Gradle dependency, a `deps/` pin, or a compositor crate, and
 commit the result. Inputs, all read from the working tree:
 
-- `LICENSE` / `LICENSE.MIT` — the GPLv3 text and TAWC's own terms
+- `LICENSE` — TAWC's own terms (MIT)
 - `deps/**/{LICENSE,COPYING}*` — vendored native and Java sources
 - `cargo metadata` for `compositor/`, with per-crate texts read out of
   the local `~/.cargo` registry checkout

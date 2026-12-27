@@ -15,11 +15,6 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.res.ResourcesCompat
-import com.termux.shared.termux.extrakeys.ExtraKeysConstants
-import com.termux.shared.termux.extrakeys.ExtraKeysInfo
-import com.termux.shared.termux.extrakeys.ExtraKeysView
-import com.termux.shared.termux.extrakeys.SpecialButton
-import com.termux.shared.termux.terminal.io.TerminalExtraKeys
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
@@ -72,7 +67,6 @@ internal class TerminalPane(
     private val store = InstallationStore(activity)
     private val density = activity.resources.displayMetrics.density
     private val terminalView: TerminalView
-    private val extraKeysView: ExtraKeysView
     // Volatile: [focusedTty] reads them off the main thread.
     @Volatile private var activeSession: TerminalSession? = null
     private var fontSizePx = fontSizePx()
@@ -106,22 +100,6 @@ internal class TerminalPane(
         }
         view.addView(terminalView, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
-        // Termux's extra-keys row (ESC/arrows/CTRL/...) between the
-        // terminal and the IME. Same default layout and per-row height
-        // as termux; held CTRL/ALT/SHIFT/FN state is consumed via the
-        // read*Key() client callbacks below. Targets the view, not a
-        // session, so tab switches need no extra-keys work.
-        val extraKeysInfo = ExtraKeysInfo(
-            EXTRA_KEYS_CONFIG, EXTRA_KEYS_STYLE, ExtraKeysConstants.CONTROL_CHARS_ALIASES,
-        )
-        val rowHeightPx = EXTRA_KEYS_ROW_HEIGHT_DP * density
-        extraKeysView = ExtraKeysView(activity, null).apply {
-            setExtraKeysViewClient(TerminalExtraKeys(terminalView))
-            setBackgroundColor(Color.BLACK)
-        }
-        val extraKeysHeightPx = (rowHeightPx * extraKeysInfo.matrix.size + 0.5f).toInt()
-        view.addView(extraKeysView, LinearLayout.LayoutParams(MATCH_PARENT, extraKeysHeightPx))
-        extraKeysView.reload(extraKeysInfo, rowHeightPx)
         current = WeakReference(this)
     }
 
@@ -287,18 +265,14 @@ internal class TerminalPane(
 
     override fun onLongPress(event: MotionEvent): Boolean = false
 
-    // Held/locked virtual modifiers from the extra-keys row (matches
-    // termux's TermuxTerminalViewClient.readExtraKeysSpecialButton).
-    private fun readSpecialButton(button: SpecialButton): Boolean =
-        extraKeysView.readSpecialButton(button, true) == true
+    // No on-screen modifier keys (termux's extra-keys row is GPLv3, left out in Saya).
+    override fun readControlKey(): Boolean = false
 
-    override fun readControlKey(): Boolean = readSpecialButton(SpecialButton.CTRL)
+    override fun readAltKey(): Boolean = false
 
-    override fun readAltKey(): Boolean = readSpecialButton(SpecialButton.ALT)
+    override fun readShiftKey(): Boolean = false
 
-    override fun readShiftKey(): Boolean = readSpecialButton(SpecialButton.SHIFT)
-
-    override fun readFnKey(): Boolean = readSpecialButton(SpecialButton.FN)
+    override fun readFnKey(): Boolean = false
 
     override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean {
         snapToBottom()
@@ -453,14 +427,6 @@ internal class TerminalPane(
         const val TITLE_SETTLE_MS = 150L
         const val TRANSCRIPT_ROWS = 4000
         const val DEFAULT_FONT_SIZE_SP = 13f
-        // Termux's default extra-keys config and per-row height
-        // (TermuxPropertyConstants.DEFAULT_IVALUE_EXTRA_KEYS and the
-        // 37.5dp terminal_toolbar_view_pager in activity_termux.xml).
-        const val EXTRA_KEYS_CONFIG =
-            "[['ESC','/',{key: '-', popup: '|'},'HOME','UP','END','PGUP'], " +
-                "['TAB','CTRL','ALT','LEFT','DOWN','RIGHT','PGDN']]"
-        const val EXTRA_KEYS_STYLE = "default"
-        const val EXTRA_KEYS_ROW_HEIGHT_DP = 37.5f
     }
 }
 

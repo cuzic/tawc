@@ -44,7 +44,7 @@ When asked to prep a release:
    "Bootstrap integrity". `ShippedPgpKeysTest` pins the expected
    fingerprints.
 2. Re-run `scripts/gen-third-party-licenses.sh` and commit any change to
-   `app/src/main/assets/licenses.json`. The APK is GPLv3 and
+   `app/src/main/assets/licenses.json`. The APK is MIT and
    carries permissive third-party notices, so the in-app attribution
    text must match what the release actually ships — see
    [licensing.md](licensing.md).

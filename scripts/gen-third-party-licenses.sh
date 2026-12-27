@@ -3,7 +3,7 @@
 # in-app Settings > About > Licenses screen.
 #
 # Sources, all read from the working tree (no network):
-#   - LICENSE / LICENSE.MIT      TAWC's own terms and the GPLv3 text
+#   - LICENSE                    TAWC's own terms (MIT)
 #   - deps/**/{LICENSE,COPYING}* vendored native + Java source licenses
 #   - cargo metadata             compositor crates, texts from the
 #                                local ~/.cargo registry checkout
@@ -83,7 +83,6 @@ NATIVE = {
     "smithay (TAWC fork)": "compositor/deps/smithay",
     "cleat": "deps/cleat",
     "OpenSSH (sftp-server)": "deps/openssh-portable",
-    "termux-app (terminal-emulator, terminal-view, termux-shared extra-keys)": "deps/termux-app",
 }
 for d in sorted((ROOT / "deps/xwayland-src").iterdir()):
     if d.is_dir():
@@ -94,6 +93,9 @@ for d in sorted((ROOT / "deps/xwayland-src").iterdir()):
 CURATED_NATIVE = {
     "libdrm": ("MIT", "deps/xwayland-src/libx11/COPYING"),
     "android-headers (Halium)": ("Apache-2.0", "deps/libhybris/LICENSE.Apache2"),
+    # The repo's LICENSE.md is GPLv3 with an Apache-2.0 exception for exactly
+    # these two modules, the only ones built (no termux-shared).
+    "termux-app (terminal-emulator, terminal-view)": ("Apache-2.0", "deps/libhybris/LICENSE.Apache2"),
     # Data compiled into the remote access crate (remote/src).
     "RFC 1751 dictionary": ("RFC 1751", "licenses/rfc1751.txt"),
     # Terminal font, checked in as app/src/main/res/font/hack_regular.ttf.
@@ -339,11 +341,6 @@ def section(title, subtitle, entries):
 section(
     "TAWC's own code",
     "MIT",
-    [{"components": [], "blocks": reflow(read_text(ROOT / "LICENSE.MIT") or "")}],
-)
-section(
-    "This app as a whole",
-    "GNU GPL v3",
     [{"components": [], "blocks": reflow(read_text(ROOT / "LICENSE") or "")}],
 )
 
@@ -379,12 +376,9 @@ if declared_only:
 
 doc = {
     "intro": [
-        "TAWC's own source code is MIT licensed. The app also bundles the "
-        "extra-keys widget from termux-shared, which is GPLv3-only, so the "
-        "distributed app as a whole is conveyed under the GNU General Public "
-        "License version 3.",
-        "Complete corresponding source for this build, and the source of every "
-        "component listed here, is available at:",
+        "TAWC's own source code is MIT licensed. The components it bundles "
+        "are listed below with their licenses.",
+        "The source of every component listed here is available at:",
     ],
     "sourceUrl": SOURCE_URL,
     "sections": sections,

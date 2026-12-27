@@ -2,29 +2,15 @@
 
 ## Position
 
-TAWC's own source is **MIT** (`LICENSE.MIT`). The **distributed APK is
-GPL-3.0-only** (`LICENSE`), because it links GPLv3 code. Both statements
-are true at once and neither replaces the other:
+TAWC's own source is **MIT** (`LICENSE`), and so is the distributed APK.
 
-- Anyone reusing TAWC's *sources* gets them under MIT.
-- Anyone receiving a *built APK* receives it under GPLv3.
-
-`LICENSE` holds the GPLv3 text rather than the MIT text so GitHub's
-repo-level license detection reports the terms the binary actually ships
-under. The README's Licensing section states the split.
-
-## What makes the binary GPLv3
-
-`termux-extrakeys` compiles `com/termux/shared/termux/extrakeys/**` out
-of the vendored termux-app checkout. termux-app is GPLv3-only; its
-Apache-2.0 exception covers `terminal-emulator` and `terminal-view`
-(which descend from jackpal's Android-Terminal-Emulator) but **not**
-`termux-shared`. So the extra-keys row — and only it — pulls the whole
-distributed APK under GPLv3. See `termux-extrakeys/build.gradle.kts` and
-[terminal.md](terminal.md).
-
-This is a deliberate trade, not an accident: the alternative is
-reimplementing the extra-keys toolbar.
+Upstream TAWC ships termux's extra-keys row (ESC/TAB/CTRL/arrows above
+the IME), compiled from `termux-shared`, which is GPLv3-only; that made
+upstream's APK GPLv3. Saya left the row out (2026-12) so the app stays
+MIT: the in-app terminal still works, without on-screen modifier keys.
+termux-app's Apache-2.0 exception covers `terminal-emulator` and
+`terminal-view`, the only termux modules built. Adding anything from
+`termux-shared` back would make the APK GPLv3 again.
 
 ## What is *not* in the release APK
 
@@ -36,12 +22,15 @@ this incompatibility would have to be resolved first.
 
 libhybris ships a mixed license set (Apache-2.0, BSD variants, ISC, MIT,
 LGPLv2.1, GPL3). LGPLv2.1 §3 permits use under GPLv2-or-later, so it
-composes with GPLv3 here.
+is fine to ship
+from an MIT app (keep its notice; it's dynamically loaded). Its
+`LICENSE.GPL3` covers only `utils/load_sym_files.py`, a gdb helper that
+isn't built or shipped.
 
 Everything else that ships — 148 compositor crates, the Xwayland stack,
 121 Maven artifacts — is permissive (MIT/Apache-2.0/BSD/ISC/0BSD/Zlib),
 plus one MPL-2.0 crate (`freedesktop-desktop-entry`, weak per-file
-copyleft, GPL-compatible) and FreeType under the FTL. The crate count
+copyleft) and FreeType under the FTL. The crate count
 jumped with `resvg` (launcher SVG icons): 29 crates, all
 MIT/Apache-2.0/BSD/Zlib. Recent `resvg` is `MIT OR Apache-2.0`; releases
 before 0.45 were MPL-2.0, so check the license again on a version bump.
@@ -56,8 +45,7 @@ Remote access (`remote/`, [remote-access.md](remote-access.md)) added
 
 | Obligation | Where |
 |---|---|
-| Convey the GPLv3 text with the program | `LICENSE`, and in-app under Settings > About |
-| Offer corresponding source | public repo, tagged per release |
+| Convey TAWC's MIT notice | `LICENSE`, and in-app under Settings > About |
 | Retain permissive notices in binary distributions | in-app licenses screen |
 
 The in-app screens are `LicensesActivity` (an index of license
@@ -75,6 +63,6 @@ asset. The script errors out on a Maven coordinate with no entry in its
 file, so an unclassified dependency fails the regeneration instead of
 quietly vanishing from the attribution list.
 
-Watch for anything **GPLv2-only**, **AGPL**, or proprietary: the first
-two cannot be combined with the GPLv3 the APK is under, and would need
-resolving before shipping rather than after.
+Watch for anything **GPL**, **AGPL**, or proprietary: GPL or AGPL code
+would put the whole APK under those terms, and would need resolving
+before shipping rather than after.

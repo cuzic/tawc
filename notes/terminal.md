@@ -39,19 +39,10 @@ Both modules are **Apache-2.0** (the explicit exception in termux-app's
 Termux packages/bootstrap are not involved at all; the shell is one
 the distro itself ships (see "Spawn path").
 
-The extra-keys row (ESC/TAB/CTRL/arrows above the IME) is termux's
-`ExtraKeysView` + `TerminalExtraKeys`, cherry-picked from the
-`termux-shared` module by the in-repo `:termux-extrakeys` shim
-(`termux-extrakeys/build.gradle.kts`): it compiles just those classes
-straight out of the vendored checkout (an include-filtered `srcDir`),
-plus a local trimmed `ThemeUtils` stand-in so the rest of
-termux-shared (Logger → guava, markwon, NDK code, ...) stays out of
-the build. **License**: those classes are GPLv3-only, a deliberate
-exception to the otherwise-MIT app (decided 2026-06; the repo sources
-stay MIT, but distributed APKs are subject to GPLv3). Config is
-termux's default double-row layout, inlined in `TerminalPane`;
-held CTRL/ALT/SHIFT/FN flow through the `read*Key()`
-`TerminalViewClient` callbacks, same as termux.
+Saya has no extra-keys row (ESC/TAB/CTRL/arrows above the IME): termux's
+`ExtraKeysView` lives in `termux-shared`, which is GPLv3-only, and would
+make the APK GPLv3 (see [licensing.md](licensing.md)). The
+`read*Key()` `TerminalViewClient` callbacks return false.
 
 The rest of `termux-shared` and the GPLv3 `app` module are still not
 built or shipped.
