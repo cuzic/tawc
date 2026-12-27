@@ -129,6 +129,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         requestNotificationPermissionIfNeeded()
+        if (me.phie.tawc.saya.SayaWelcomeActivity.shouldShow(this)) {
+            startActivity(Intent(this, me.phie.tawc.saya.SayaWelcomeActivity::class.java))
+        }
         // A new home task: any earlier self-removal is over, whether or
         // not onTaskRemoved saw it.
         TerminalSessions.selfRemoving = false

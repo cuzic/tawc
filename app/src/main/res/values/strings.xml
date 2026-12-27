@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">TAWC</string>
+    <string name="app_name" translatable="false">Saya</string>
 
     <string name="title_install">Install</string>
     <string name="title_install_distro">Install distro</string>
@@ -422,4 +422,10 @@
     <string name="remote_fingerprint">Host key</string>
     <string name="remote_secret_disabled">Too many wrong secrets. Stop and start again for a new one.</string>
     <string name="remote_copied">Copied</string>
+    <!-- Saya: first-start consent (SayaWelcomeActivity) -->
+    <string name="saya_welcome_title">Set up Saya</string>
+    <string name="saya_welcome_body">Saya runs the desktop version of Google Chrome on this phone, inside a small Debian Linux.\n\nSetting up downloads, outside this app store\'s checks:\n• Debian Linux (about 50 MB), from Debian\'s images on GitHub\n• Google Chrome and the libraries it needs (about 250 MB), from Google\'s and Debian\'s package repositories\n\nGoogle Chrome is Google\'s proprietary software under Google\'s terms of service. It takes about 1 GB of storage. Nothing is downloaded unless you choose Set up.</string>
+    <string name="saya_welcome_ruby">Also add Ruby Captions (a Chrome extension for learning languages with subtitles)</string>
+    <string name="saya_welcome_accept">Set up</string>
+    <string name="saya_welcome_decline">Not now</string>
 </resources>

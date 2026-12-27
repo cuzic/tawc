@@ -164,6 +164,8 @@ internal object AptCommon {
             set -e
             apt-get -y dist-upgrade
             apt-get -y install --no-install-recommends ${packages.joinToString(" ")}
+            # Saya: Chrome, the bridge and the extensions (the saya repo's android-build/setup.sh)
+            if [ -x /opt/saya/setup.sh ]; then /opt/saya/setup.sh; fi
             apt-get clean
             rm -f /var/cache/apt/archives/*.deb /var/cache/apt/archives/partial/*.deb
             """.trimIndent(),

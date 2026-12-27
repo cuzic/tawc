@@ -65,6 +65,7 @@ internal object TawcInstaller {
         AndoInstallProvider,
         SftpServerInstallProvider,
         ShellDefaultsInstallProvider,
+        me.phie.tawc.saya.SayaInstallProvider,
     )
 
     /**

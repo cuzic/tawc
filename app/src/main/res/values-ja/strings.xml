@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saya_welcome_title">Saya の準備</string>
+    <string name="saya_welcome_body">Saya は、パソコン版の Google Chrome を、この端末の中の小さな Debian Linux で動かします。\n\n準備では、次のものを、このアプリの配布元の確認を通さずにダウンロードします。\n• Debian Linux（約 50 MB）: GitHub にある Debian の公式イメージから\n• Google Chrome と、それが使う部品（約 250 MB）: Google と Debian のパッケージのリポジトリから\n\nGoogle Chrome は Google の利用規約に従うソフトウェアで、自由なソフトウェアではありません。全部で約 1 GB の容量を使います。「準備する」を選ばない限り、何もダウンロードしません。</string>
+    <string name="saya_welcome_ruby">Ruby Captions も入れる（字幕で語学を学ぶための Chrome 拡張）</string>
+    <string name="saya_welcome_accept">準備する</string>
+    <string name="saya_welcome_decline">今はしない</string>
+</resources>

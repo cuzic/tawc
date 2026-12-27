@@ -172,6 +172,9 @@ android {
     androidComponents {
         onVariants { variant ->
             val variantMethods = if (variant.buildType == "release") releaseMethods else debugMethods
+            // Saya: the released app is its own, not upstream TAWC (debug keeps
+            // me.phie.tawc.dev so dev installs and their rootfs stay).
+            if (variant.buildType == "release") variant.applicationId.set("io.github.cuzic.saya")
             if ("proot" !in variantMethods) {
                 variant.packaging.jniLibs.excludes.addAll(
                     "**/libproot.so",
