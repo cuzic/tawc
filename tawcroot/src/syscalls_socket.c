@@ -554,12 +554,21 @@ static void sock_args(const tawcroot_syscall_args *x, long a[6])
 
 /* A failed handed-off call that a DAC-override rescue might fix (an
  * EACCES on the path) is re-run through it, in the handler. */
+static int sendmsg_with_real_creds(const tawcroot_syscall_args *args,
+				   long *out);
+
 static long sock_post(ucontext_t *uc, long rv,
 		      const tawcroot_syscall_args *orig, void *scratch,
 		      size_t len)
 {
 	(void)scratch;
 	(void)len;
+	/* A handed-off sendmsg gets the same SCM_CREDENTIALS retry as one
+	 * completed in the handler (see sendmsg_with_real_creds). */
+	if (rv == TAWC_EPERM && orig->nr == TAWC_SYS_sendmsg) {
+		long retried;
+		if (sendmsg_with_real_creds(orig, &retried)) return retried;
+	}
 	return tawcroot_rescue_retry(orig, uc, rv);
 }
 
@@ -726,6 +735,85 @@ static long sendmsg_native(const tawcroot_syscall_args *args)
 	return rv;
 }
 
+/* struct ucred mirror (SO_PEERCRED out-value, SCM_CREDENTIALS data):
+ * pid, uid, gid as three 32-bit words. */
+struct tawc_ucred {
+	int32_t  pid;
+	uint32_t uid;
+	uint32_t gid;
+};
+_Static_assert(sizeof(struct tawc_ucred) == 12, "ucred ABI is 3 words");
+
+/* Kernel cmsghdr (64-bit ABI): data starts at CMSG_ALIGN(16) = 16. */
+struct tawc_cmsghdr {
+	uint64_t cmsg_len;
+	int32_t  cmsg_level;
+	int32_t  cmsg_type;
+};
+#define SCM_CREDENTIALS_TYPE 2
+#define TAWC_CMSG_ALIGN(n) (((n) + 7) & ~(uint64_t)7)
+
+/* Outgoing SCM_CREDENTIALS carry the guest's virtual identity: libpulse
+ * and GDBus fill them from getpid()/getuid()/getgid(), so uid/gid say 0,
+ * and the kernel refuses ids that aren't the sender's real ones with
+ * EPERM. That broke every PulseAudio client (libpulse's AUTH packet;
+ * the connection dies) and GDBus's EXTERNAL auth. Every virtual id maps
+ * onto the one app uid, so after an EPERM, rewrite each SCM_CREDENTIALS
+ * block to the real pid/uid/gid and send once more: the kernel checks
+ * creds before queueing anything, so nothing was sent the first time.
+ * Receivers then see the real uid, as SO_PEERCRED's kernel value is
+ * before handle_getsockopt maps it. Only failing calls pay; a control
+ * buffer too big for the stack keeps the original EPERM.
+ * Returns 1 and sets *out when it retried, 0 when there were no creds. */
+__attribute__((noinline))
+static int sendmsg_with_real_creds(const tawcroot_syscall_args *args,
+				   long *out)
+{
+	struct tawc_msghdr mh;
+	uint8_t ctl[128] __attribute__((aligned(8)));
+	if (!args->b || tawc_copy_from_guest(&mh, sizeof mh,
+					     (const void *)(uintptr_t)args->b) != 0)
+		return 0;
+	if (!mh.msg_control || mh.msg_controllen < sizeof(struct tawc_cmsghdr) ||
+	    mh.msg_controllen > sizeof ctl)
+		return 0;
+	if (tawc_copy_from_guest(ctl, mh.msg_controllen,
+				 (const void *)(uintptr_t)mh.msg_control) != 0)
+		return 0;
+
+	struct tawc_ucred real = {
+		.pid = (int32_t)tawc_getpid(),
+		.uid = (uint32_t)tawc_getuid(),
+		.gid = (uint32_t)TAWC_RAW(TAWC_SYS_getgid, 0, 0, 0, 0, 0, 0),
+	};
+	int found = 0;
+	uint64_t off = 0;
+	/* off stays below 136 (aligning can pass the end by 7): no wrap. */
+	while (off + sizeof(struct tawc_cmsghdr) <= mh.msg_controllen) {
+		struct tawc_cmsghdr c;
+		memcpy(&c, ctl + off, sizeof c);
+		/* The kernel's CMSG_OK: a bad header ends the walk. */
+		if (c.cmsg_len < sizeof c || c.cmsg_len > mh.msg_controllen - off)
+			break;
+		if (c.cmsg_level == SOL_SOCKET_LEVEL &&
+		    c.cmsg_type == SCM_CREDENTIALS_TYPE &&
+		    c.cmsg_len >= sizeof c + sizeof real) {
+			memcpy(ctl + off + sizeof c, &real, sizeof real);
+			found = 1;
+		}
+		off += TAWC_CMSG_ALIGN(c.cmsg_len);
+	}
+	if (!found) return 0;
+
+	/* sendmsg_native reads our copy, whose msg_name may still point
+	 * into the guest. */
+	mh.msg_control = (uint64_t)(uintptr_t)ctl;
+	tawcroot_syscall_args retry = *args;
+	retry.b = (long)(uintptr_t)&mh;
+	*out = sendmsg_native(&retry);
+	return 1;
+}
+
 /* A blocking sendmsg as a handoff; 0 to complete in the handler. The
  * guest's msghdr is copied into the slot's scratch with msg_name
  * pointing at the translated address next to it. */
@@ -779,6 +867,10 @@ static long handle_sendmsg(const tawcroot_syscall_args *args, ucontext_t *uc)
 		return hrv;
 	long rv = sendmsg_native(args);
 	if (rv >= 0) return rv;
+	if (rv == TAWC_EPERM) {
+		long retried;
+		if (sendmsg_with_real_creds(args, &retried)) return retried;
+	}
 	struct tawc_msghdr mh;
 	if (!args->b ||
 	    tawc_copy_from_guest(&mh, sizeof mh,
@@ -904,15 +996,6 @@ static long handle_accept(const tawcroot_syscall_args *args, ucontext_t *uc)
 }
 #endif
 
-/* struct ucred mirror (SO_PEERCRED out-value): pid, uid, gid — three
- * 32-bit words. */
-struct tawc_ucred {
-	int32_t  pid;
-	uint32_t uid;
-	uint32_t gid;
-};
-_Static_assert(sizeof(struct tawc_ucred) == 12, "ucred ABI is 3 words");
-
 /* getsockopt(SOL_SOCKET, SO_PEERCRED) hands back KERNEL credentials,
  * bypassing the virtual identity: server getuid() says 0 but the peer
  * shows the real app uid, so any peer-cred-authenticating server (tmux,
@@ -925,10 +1008,11 @@ _Static_assert(sizeof(struct tawc_ucred) == 12, "ucred ABI is 3 words");
  * unreachable from here) — same bounded stance as the rest of the
  * identity model.
  *
- * SCM_CREDENTIALS ancillary data is NOT given the same treatment: that
- * would mean trapping recvmsg, which the header comment above rules out
- * (hottest receive syscall; every Wayland/X11/dbus message). No known
- * workload authenticates that way; revisit if one does.
+ * Received SCM_CREDENTIALS ancillary data is NOT given the same
+ * treatment: that would mean trapping recvmsg, which the header comment
+ * above rules out (hottest receive syscall; every Wayland/X11/dbus
+ * message). No known workload authenticates that way; revisit if one
+ * does. (Sent ones are fixed up: see sendmsg_with_real_creds.)
  *
  * Everything that isn't SO_PEERCRED forwards verbatim. The rewrite path
  * mirrors getname_with_reverse: issue the syscall into a local buffer,

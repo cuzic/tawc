@@ -819,10 +819,29 @@ static long ro_refusal_errno(int base_fd, const char *suffix,
 	return TAWC_EROFS;
 }
 
+/* ROOT_PEER: another process's root. Every process of the app, each
+ * guest included, has the kernel's "/" as its root, and the view stands
+ * in for that "/" (ROOT_OWN), so such a peer's root is the guest root
+ * too, as for processes sharing a real chroot. PipeWire's access check
+ * opens each client's /proc/<pid>/root (its flatpak probe) and blocked
+ * every client on the ENOENT that containment gave. Any other target,
+ * or none (the kernel refused the readlink), is CONTAIN. */
+static int peer_root_kind(int base_fd, char *suffix, size_t ml, char *tgt)
+{
+	char saved = suffix[ml];
+	suffix[ml] = 0;
+	long ln = tawc_readlinkat(base_fd, suffix, tgt,
+				  TAWCROOT_PATH_SCRATCH_SIZE);
+	suffix[ml] = saved;
+	return ln == 1 && tgt[0] == '/' ? TAWCROOT_PROC_MAGIC_ROOT_OWN
+					: TAWCROOT_PROC_MAGIC_CONTAIN;
+}
+
 /* Links the kernel would resolve with no knowledge of the view are
  * rewritten to guest paths and re-translated, so `..` and symlinks past
  * them clamp at the view root:
- *  - own root: /proc/self/root/X is /X to a chroot'd process;
+ *  - own root: /proc/self/root/X is /X to a chroot'd process, and so
+ *    is a peer's root when it is the kernel's "/" like ours;
  *  - own exe: the guest binary, not libtawcroot.so;
  *  - through any other /proc link (fd/<n>/x, cwd/x): its target plus
  *    remainder, reverse-translated (out of view: CONTAIN is -ENOENT, an
@@ -847,6 +866,8 @@ static long rewrite_link(int base_fd, char *suffix, tawcroot_path_mode mode,
 		*ml = tawcroot_proc_magic_link_classify(
 			suffix, mode == TAWCROOT_PATH_FOLLOW, kind);
 		cut = *ml;
+		if (*kind == TAWCROOT_PROC_MAGIC_ROOT_PEER)
+			*kind = peer_root_kind(base_fd, suffix, cut, tgt);
 		switch (*kind) {
 		case TAWCROOT_PROC_MAGIC_NONE:
 			return 0;
