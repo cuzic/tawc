@@ -219,6 +219,18 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         return true
     }
 
+    // Chrome does not take the xdg `suspended` state as hidden; minimising
+    // through the bridge stops its video decode and rendering in the background.
+    override fun onStart() {
+        super.onStart()
+        me.phie.tawc.saya.SayaBridge.send("window.visible", org.json.JSONObject().put("value", true))
+    }
+
+    override fun onStop() {
+        me.phie.tawc.saya.SayaBridge.send("window.visible", org.json.JSONObject().put("value", false))
+        super.onStop()
+    }
+
     override fun onDestroy() {
         if (initialized) {
             getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
