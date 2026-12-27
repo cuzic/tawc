@@ -112,9 +112,11 @@ android {
         applicationId = "me.phie.tawc"
         minSdk = 29
         targetSdk = 36
-        // Plain release counter, single source of truth; see notes/release.md.
-        versionName = "8"
-        versionCode = versionName!!.toInt()
+        // Saya's own version (upstream TAWC counted 1..8). versionCode =
+        // major*10000 + minor*100 + patch, above upstream's 8 so dev
+        // installs of me.phie.tawc.dev still upgrade in place.
+        versionName = "0.1.0"
+        versionCode = versionName!!.split(".").map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
         ndk {
             abiFilters.addAll(tawcAbis)
         }
