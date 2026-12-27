@@ -23,6 +23,8 @@ import org.json.JSONObject
 class SayaBar(context: Context) : LinearLayout(context) {
     private val address = EditText(context)
     private var keyboardOnFocus = false
+    private var tabUrl = ""
+    private var tabTitle = ""
 
     init {
         orientation = HORIZONTAL
@@ -54,7 +56,11 @@ class SayaBar(context: Context) : LinearLayout(context) {
         addView(button("↻", "再読み込み") { SayaBridge.send("page.reload") })
         addView(button("▢", "タブ") { showTabs() })
 
-        SayaBridge.onActiveTab = { url, _ -> if (!address.hasFocus()) address.setText(url) }
+        SayaBridge.onActiveTab = { url, title ->
+            tabUrl = url
+            tabTitle = title
+            if (!address.hasFocus()) address.setText(url)
+        }
     }
 
     private fun open(text: String) {
@@ -71,12 +77,16 @@ class SayaBar(context: Context) : LinearLayout(context) {
             val items = (0 until tabs.length()).map { tabs.getJSONObject(it) }
             val labels = items.map { t ->
                 (if (t.optBoolean("active")) "● " else "") + t.optString("title").ifBlank { t.optString("url") }
-            } + "＋ 新しいタブ" + "拡張…"
+            } + "＋ 新しいタブ" + "お気に入り…" + "ログイン情報を入れる…" + "拡張…"
             val dialog = AlertDialog.Builder(context)
                 .setTitle("タブ（長押しで閉じる）")
                 .setItems(labels.toTypedArray()) { _, which ->
-                    if (which == items.size + 1) {
+                    if (which == items.size + 3) {
                         showExtensions()
+                    } else if (which == items.size + 2) {
+                        SayaLogin.show(context, tabUrl)
+                    } else if (which == items.size + 1) {
+                        showBookmarks()
                     } else if (which == items.size) {
                         SayaBridge.send("tabs.create", JSONObject().put("url", "about:blank"))
                         address.setText("")
@@ -94,6 +104,26 @@ class SayaBar(context: Context) : LinearLayout(context) {
                 dialog.dismiss()
                 true
             }
+        }
+    }
+
+    private fun showBookmarks() {
+        val marks = SayaBookmarks.list(context)
+        val canAdd = tabUrl.startsWith("http") && marks.none { it.second == tabUrl }
+        val labels = marks.map { it.first } + listOfNotNull("＋ このページを追加".takeIf { canAdd })
+        val dialog = AlertDialog.Builder(context)
+            .setTitle("お気に入り（長押しで消す）")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which < marks.size) open(marks[which].second)
+                else SayaBookmarks.add(context, tabTitle.ifBlank { tabUrl }, tabUrl)
+            }
+            .setNegativeButton("閉じる", null)
+            .show()
+        dialog.listView.setOnItemLongClickListener { _, _, which, _ ->
+            if (which >= marks.size) return@setOnItemLongClickListener false
+            SayaBookmarks.remove(context, marks[which].second)
+            dialog.dismiss()
+            true
         }
     }
 
