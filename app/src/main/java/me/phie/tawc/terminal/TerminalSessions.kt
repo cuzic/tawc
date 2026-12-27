@@ -42,6 +42,7 @@ internal object TerminalSessions {
     fun add(id: String, session: TerminalSession) {
         entries.getOrPut(id) { ArrayList() }.add(session)
         holds[session] = SessionHolds.acquire(Reason.Terminal(id))
+        me.phie.tawc.audio.AudioStack.ensureForInstall(id)
     }
 
     /** Every live session, all installs. */

@@ -140,7 +140,12 @@ class SessionService : Service() {
         if (strayJob != null) return
         strayJob = scope.launch {
             while (true) {
-                val count = withContext(Dispatchers.IO) { countGuests() }
+                val count = withContext(Dispatchers.IO) {
+                    // The audio stack serves holds and takes none: with
+                    // none left it goes, before it could count as strays.
+                    me.phie.tawc.audio.AudioStack.stopIfIdle()
+                    countGuests()
+                }
                 // An acquire may have landed during the scan.
                 if (SessionHolds.reasons.value.isNotEmpty()) return@launch
                 // No suspension between the check and stopSelf: starts are

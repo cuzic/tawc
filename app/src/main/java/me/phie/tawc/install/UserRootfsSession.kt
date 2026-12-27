@@ -32,6 +32,8 @@ internal object UserRootfsSession {
             hold.release()
             throw t
         }
+        // After the hold: the stack runs only while something holds the session.
+        me.phie.tawc.audio.AudioStack.ensure(method, rootfs)
         thread(name = "tawc-session-wait", isDaemon = true) {
             try {
                 proc.waitFor()

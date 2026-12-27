@@ -16,6 +16,9 @@ compositor/deps/
 # libhybris asset (built by the buildLibhybris Gradle task)
 app/src/main/assets/libhybris/
 
+# tawc-audio asset (built by the buildAudioHelper Gradle task)
+app/src/main/assets/audio/arm64-v8a/
+
 # Xwayland asset (built by the buildXwayland Gradle task)
 app/src/main/assets/xwayland/
 

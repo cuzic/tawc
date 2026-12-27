@@ -820,6 +820,19 @@ if ("arm64-v8a" in tawcAbis) {
     tasks.named("preBuild") {
         dependsOn(packLibhybrisTask)
     }
+
+    // tawc-audio (audiobridge/): the PipeWire end of the sound bridge, a
+    // module for the distros' glibc PipeWire, copied into place by AudioStack.
+    val audioHelperFile = "src/main/assets/audio/$libhybrisAbi/tawc-audio"
+    val buildAudioHelperTask = tasks.register<Exec>("buildAudioHelper") {
+        workingDir = tawcRoot
+        commandLine("audiobridge/build.sh", "${project.projectDir}/$audioHelperFile")
+        inputs.dir("$tawcRoot/audiobridge")
+        outputs.file(audioHelperFile)
+    }
+    tasks.named("preBuild") {
+        dependsOn(buildAudioHelperTask)
+    }
 } // end libhybris (arm64-v8a in tawcAbis)
 
 // Cross-build Mesa's chroot-side graphics bits when a Mesa-backed

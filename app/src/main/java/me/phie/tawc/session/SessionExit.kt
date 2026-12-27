@@ -30,6 +30,7 @@ internal object SessionExit {
         for (session in TerminalSessions.all()) session.kill()
         RemoteSession.stop()
         CompositorService.stop()
+        me.phie.tawc.audio.AudioStack.stopAll()
         val app = context.applicationContext
         // Rescans stop once anything new takes a hold: whatever the user
         // starts right after Exit must not be caught by a later pass.

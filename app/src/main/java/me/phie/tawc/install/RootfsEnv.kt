@@ -79,6 +79,10 @@ internal object RootfsEnv {
         // Saya: where bridge-host (started by Chrome) reaches the app.
         put("BRIDGE_SOCK", "/usr/share/tawc/saya-bridge.sock")
         put("XDG_RUNTIME_DIR", "/tmp")
+        // pipewire-pulse from TAWC's audio stack (notes/audio.md);
+        // the same path libpulse derives from XDG_RUNTIME_DIR, spelled
+        // out so client.conf or a stray autospawn can't pick another.
+        put("PULSE_SERVER", "unix:/tmp/pulse/native")
         when (backend) {
             GraphicsBackend.LIBHYBRIS -> {
                 // libhybris is laid down by [TawcInstaller] /

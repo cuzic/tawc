@@ -48,6 +48,7 @@ and launch as documented in AGENTS.md's Common Commands.
 | Host sysroot + test app builds | `curl libarchive wayland` | `curl libarchive-tools libwayland-dev` |
 | Autotools (libhybris cross-build) | `autoconf automake libtool` | `autoconf automake libtool libtool-bin` (Debian ships the `libtool` binary itself in `libtool-bin`, and `build-libhybris.sh`/`build-xwayland.sh` check for it) |
 | `ltdl.m4` autoconf macros (libffi's `LT_SYS_SYMBOL_USCORE`, in the Xwayland dep chain) | in `libtool` | `libltdl-dev`                                        |
+| PipeWire headers (`tawc-audio`, sound) | `libpipewire` | `libpipewire-0.3-dev` (headers and pkg-config files only; `audiobridge/build.sh` links against a stub) |
 | Vulkan headers (libhybris cross-build) | `vulkan-headers`        | `libvulkan-dev`                                      |
 | X11/xcb headers (libhybris's X11 EGL platform, `eglplatform_x11.so`) | `libx11 libxcb`   | `libx11-dev libx11-xcb-dev libxcb1-dev`              |
 | `patchelf` (libhybris GL shims) | `patchelf`                  | `patchelf`                                           |
@@ -65,7 +66,7 @@ apt install git openjdk-21-jdk rustup build-essential make pkg-config curl \
     libarchive-tools file meson ninja-build bison autoconf automake libtool \
     libtool-bin libltdl-dev perl python3 python3-libxml2 xsltproc libexpat1-dev \
     libwayland-dev libwayland-bin libwayland-egl-backend-dev wayland-protocols \
-    libvulkan-dev patchelf libx11-dev libx11-xcb-dev libxcb1-dev \
+    libpipewire-0.3-dev libvulkan-dev patchelf libx11-dev libx11-xcb-dev libxcb1-dev \
     gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
     binutils-aarch64-linux-gnu libc6-arm64-cross linux-libc-dev-arm64-cross
 cargo install cargo-ndk --version 4.1.2 --locked

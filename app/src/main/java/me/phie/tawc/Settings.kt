@@ -35,6 +35,7 @@ object Settings {
     private const val KEY_REMOTE_KEY_USER = "remote_key_user"
     private const val KEY_REMOTE_PASTED_KEY = "remote_pasted_key"
     private const val KEY_BATTERY_PROMPT_SHOWN = "battery_prompt_shown"
+    private const val KEY_AUDIO_ENABLED = "audio_enabled"
 
     const val MIN_OUTPUT_SCALE = 0.5f
     const val MAX_OUTPUT_SCALE = 4.0f
@@ -68,6 +69,7 @@ object Settings {
         var remoteKeyUser: String
         var remotePastedKey: String
         var batteryPromptShown: Boolean
+        var audioEnabled: Boolean
     }
 
     private class SharedPreferencesStore(private val prefs: SharedPreferences) : Store {
@@ -162,6 +164,12 @@ object Settings {
             set(value) {
                 prefs.edit { putBoolean(KEY_BATTERY_PROMPT_SHOWN, value) }
             }
+
+        override var audioEnabled: Boolean
+            get() = prefs.getBoolean(KEY_AUDIO_ENABLED, true)
+            set(value) {
+                prefs.edit { putBoolean(KEY_AUDIO_ENABLED, value) }
+            }
     }
 
     private class TestStore : Store {
@@ -182,6 +190,8 @@ object Settings {
         @Volatile override var remoteKeyUser: String = ""
         @Volatile override var remotePastedKey: String = ""
         @Volatile override var batteryPromptShown: Boolean = false
+        // Off in tests: the audio stack would add guest processes.
+        @Volatile override var audioEnabled: Boolean = false
     }
 
     @Volatile private var store: Store? = null
@@ -302,6 +312,11 @@ object Settings {
     var batteryPromptShown: Boolean
         get() = requireStore().batteryPromptShown
         set(value) { requireStore().batteryPromptShown = value }
+
+    /** Sound for Linux apps through PipeWire (notes/audio.md). No UI: on unless cleared. */
+    var audioEnabled: Boolean
+        get() = requireStore().audioEnabled
+        set(value) { requireStore().audioEnabled = value }
 
     fun snapOutputScale(value: Float): Float {
         if (!value.isFinite()) return DEFAULT_OUTPUT_SCALE
