@@ -73,7 +73,7 @@ import re
 ROOT = pathlib.Path(os.environ["ROOT_DIR"])
 OUT = pathlib.Path(os.environ["OUT"])
 
-SOURCE_URL = "https://github.com/wmww/tawc"
+SOURCE_URL = "https://github.com/cuzic/tawc/tree/saya"
 
 # Native/vendored components whose code, headers, or data end up in the
 # APK. Value is the checkout dir; license files are globbed out of it.
