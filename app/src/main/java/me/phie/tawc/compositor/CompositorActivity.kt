@@ -965,6 +965,19 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
                 )
                 send(MotionEvent.ACTION_UP, 0, intArrayOf(0), arrayOf(point(0.35f, 0.55f)))
             }
+            // Two fingers spreading apart around the middle (zoom in).
+            "pinch-out" -> {
+                send(MotionEvent.ACTION_DOWN, 0, intArrayOf(0), arrayOf(point(0.45f, 0.4f)))
+                send(MotionEvent.ACTION_POINTER_DOWN, 1, intArrayOf(0, 1), arrayOf(point(0.45f, 0.4f), point(0.55f, 0.4f)))
+                for (i in 1..10) {
+                    send(
+                        MotionEvent.ACTION_MOVE, 0, intArrayOf(0, 1),
+                        arrayOf(point(lerp(0.45f, 0.15f, i, 10), 0.4f), point(lerp(0.55f, 0.85f, i, 10), 0.4f)),
+                    )
+                }
+                send(MotionEvent.ACTION_POINTER_UP, 1, intArrayOf(0, 1), arrayOf(point(0.15f, 0.4f), point(0.85f, 0.4f)))
+                send(MotionEvent.ACTION_UP, 0, intArrayOf(0), arrayOf(point(0.15f, 0.4f)))
+            }
             else -> return "unknown touch sequence '$kind'"
         }
 

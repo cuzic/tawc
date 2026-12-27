@@ -45,6 +45,14 @@ internal object RootfsEnv {
      * `~` expands to in the manage-binds guest-path field. */
     const val GUEST_HOME = "/root"
 
+    /** Android's language list in gettext form, e.g. "ja_JP:ja:en_US:en". */
+    internal fun languages(
+        locales: List<java.util.Locale> = android.os.LocaleList.getDefault().let { l -> (0 until l.size()).map { l[it] } },
+    ): String =
+        locales.flatMap { l ->
+            listOfNotNull(l.country.takeIf { it.isNotEmpty() }?.let { "${l.language}_$it" }, l.language)
+        }.plus("en").distinct().joinToString(":")
+
     fun build(method: Method): Map<String, String> =
         build(method, Settings.graphicsBackend)
 
@@ -79,6 +87,10 @@ internal object RootfsEnv {
         // Saya: where bridge-host (started by Chrome) reaches the app.
         put("BRIDGE_SOCK", "/usr/share/tawc/saya-bridge.sock")
         put("XDG_RUNTIME_DIR", "/tmp")
+        // Saya: guest programs (Chrome's menus and settings) speak the
+        // phone's languages. LANGUAGE only: no locales are generated in
+        // the rootfs, so LANG=ja_JP.UTF-8 would make setlocale() warn.
+        put("LANGUAGE", languages())
         // pipewire-pulse from TAWC's audio stack (notes/audio.md);
         // the same path libpulse derives from XDG_RUNTIME_DIR, spelled
         // out so client.conf or a stray autospawn can't pick another.
