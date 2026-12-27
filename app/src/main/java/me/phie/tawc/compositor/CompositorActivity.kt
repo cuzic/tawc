@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.content.ServiceConnection
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -469,8 +470,22 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun applyCompositorFullscreen(fullscreen: Boolean) {
-        compositorFullscreen = fullscreen
+    // Saya: landscape is immersive as well (status, navigation and Saya bar
+    // hidden; a swipe shows the system bars for a moment). The Saya bar comes
+    // back in portrait. shortcut: Android doesn't report transient bars, so
+    // the Saya bar can't follow them; a scroll-up reveal like Android Chrome's
+    // would need the page's scroll from the bridge.
+    private fun immersive() =
+        compositorFullscreen || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (initialized) applyCompositorFullscreen(compositorFullscreen)
+    }
+
+    private fun applyCompositorFullscreen(compositorFullscreen: Boolean) {
+        this.compositorFullscreen = compositorFullscreen
+        val fullscreen = immersive()
         if (::sayaBar.isInitialized) sayaBar.setImmersive(fullscreen)
         if (fullscreen) {
             window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
@@ -491,7 +506,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun surfaceInsets(insets: WindowInsetsCompat): Insets {
-        val system = if (compositorFullscreen) {
+        val system = if (immersive()) {
             Insets.NONE
         } else {
             insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
