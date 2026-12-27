@@ -352,7 +352,10 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
-        if (hasFocus) me.phie.tawc.saya.SayaBridge.activityId = activityId
+        if (hasFocus) {
+            me.phie.tawc.saya.SayaBridge.activityId = activityId
+            me.phie.tawc.saya.SayaBridge.window = java.lang.ref.WeakReference(this)
+        }
         super.onWindowFocusChanged(hasFocus)
         if (!initialized) return
         if (hasFocus) {

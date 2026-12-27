@@ -96,6 +96,10 @@ object SayaBridge {
     }
 
     private fun onMessage(m: JSONObject) {
+        if (m.has("call")) {
+            main.post { answer(m) }
+            return
+        }
         when (m.optString("event")) {
             "page.fullscreen" -> setPageFullscreen(m.optBoolean("value"))
             "tab.activated" -> m.optJSONObject("tab")?.let(::activeTab)
@@ -124,13 +128,31 @@ object SayaBridge {
         }
     }
 
+    /** The focused Saya window, for the device controls extensions ask for. */
+    @Volatile var window: java.lang.ref.WeakReference<android.app.Activity>? = null
+
+    /** An extension's request through the bridge (`callApp`): `{call, op, args}` → `{call, ok, result | error}`. */
+    private fun answer(m: JSONObject) {
+        val res = JSONObject().put("call", m.getInt("call"))
+        try {
+            val result = SayaDevice.handle(m.optString("op"), m.optJSONObject("args") ?: JSONObject(), window?.get())
+            res.put("ok", true).put("result", result)
+        } catch (e: Exception) {
+            res.put("ok", false).put("error", e.message ?: e.toString())
+        }
+        write(res)
+    }
+
     /** Send a command. [reply] gets `{id, ok, result | error}` on the main thread. */
     fun send(op: String, args: JSONObject = JSONObject(), reply: ((JSONObject) -> Unit)? = null): Boolean {
-        val o = out ?: return false
         val id = nextId.incrementAndGet()
         if (reply != null) pending[id] = reply
-        val body = JSONObject().put("id", id).put("op", op).put("args", args)
-            .toString().toByteArray(Charsets.UTF_8)
+        return write(JSONObject().put("id", id).put("op", op).put("args", args)).also { if (!it) pending.remove(id) }
+    }
+
+    private fun write(message: JSONObject): Boolean {
+        val o = out ?: return false
+        val body = message.toString().toByteArray(Charsets.UTF_8)
         writer.execute {
             try {
                 synchronized(o) {
