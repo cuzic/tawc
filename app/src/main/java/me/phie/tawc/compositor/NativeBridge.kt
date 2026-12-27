@@ -420,16 +420,50 @@ object NativeBridge {
                 Log.e(TAG, "spawnActivity($activityId): no appContext yet")
                 return@post
             }
-            val intent = Intent(ctx, CompositorActivity::class.java).apply {
-                action = Intent.ACTION_VIEW
-                data = "tawc://activity/$activityId".toUri()
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
-                        Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-            }
-            ctx.startActivity(intent)
+            startCompositorActivity(ctx, activityId)
+            // Android drops the start without an error while the phone is
+            // locked or another app is in front (background activity start),
+            // and nothing asks again: the window would stay without a screen.
+            // A notification's tap may always start it.
+            mainHandler.postDelayed({
+                if (serviceRef?.get()?.getActivity(activityId) == null) notifyUnspawned(ctx, activityId)
+            }, 3000)
         }
     }
+
+    private fun compositorActivityIntent(ctx: Context, activityId: String) =
+        Intent(ctx, CompositorActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = "tawc://activity/$activityId".toUri()
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
+                    Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+        }
+
+    private fun startCompositorActivity(ctx: Context, activityId: String) =
+        ctx.startActivity(compositorActivityIntent(ctx, activityId))
+
+    private const val WINDOWS_CHANNEL_ID = "tawc-windows"
+
+    private fun notifyUnspawned(ctx: Context, activityId: String) {
+        Log.i(TAG, "spawnActivity($activityId): not started (locked or in background); notifying")
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel(WINDOWS_CHANNEL_ID) == null) {
+            nm.createNotificationChannel(android.app.NotificationChannel(
+                WINDOWS_CHANNEL_ID, "Windows waiting to open", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        }
+        val tap = android.app.PendingIntent.getActivity(
+            ctx, activityId.hashCode(), compositorActivityIntent(ctx, activityId),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(activityId, 0, android.app.Notification.Builder(ctx, WINDOWS_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle("A window is ready")
+            .setContentText("Tap to open it")
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .build())
+    }
+
 
     /** Called from native: a window was assigned to the launch's splash host. */
     @JvmStatic
@@ -464,6 +498,7 @@ object NativeBridge {
     @JvmStatic
     fun finishActivity(activityId: String) {
         mainHandler.post {
+            appContext?.getSystemService(android.app.NotificationManager::class.java)?.cancel(activityId, 0)
             val service = serviceRef?.get()
             if (service == null) {
                 synchronized(pendingFinishActivities) {

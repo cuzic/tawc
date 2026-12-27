@@ -124,6 +124,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
             return
         }
         activityId = id
+        getSystemService(android.app.NotificationManager::class.java)?.cancel(id, 0) // "window is ready" (NativeBridge.spawnActivity)
         launchId = intent.getStringExtra(EXTRA_LAUNCH_ID)
         val launch = launchId?.let { LaunchRegistry.get(it) }
         if (launchId != null && launch == null) {

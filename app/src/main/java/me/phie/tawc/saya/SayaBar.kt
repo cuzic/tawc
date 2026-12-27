@@ -71,11 +71,13 @@ class SayaBar(context: Context) : LinearLayout(context) {
             val items = (0 until tabs.length()).map { tabs.getJSONObject(it) }
             val labels = items.map { t ->
                 (if (t.optBoolean("active")) "● " else "") + t.optString("title").ifBlank { t.optString("url") }
-            } + "＋ 新しいタブ"
+            } + "＋ 新しいタブ" + "拡張…"
             val dialog = AlertDialog.Builder(context)
                 .setTitle("タブ（長押しで閉じる）")
                 .setItems(labels.toTypedArray()) { _, which ->
-                    if (which == items.size) {
+                    if (which == items.size + 1) {
+                        showExtensions()
+                    } else if (which == items.size) {
                         SayaBridge.send("tabs.create", JSONObject().put("url", "about:blank"))
                         address.setText("")
                         address.requestFocus()
@@ -92,6 +94,31 @@ class SayaBar(context: Context) : LinearLayout(context) {
                 dialog.dismiss()
                 true
             }
+        }
+    }
+
+    // Pages of the extensions saya-ext.sh installed: kiosk Chrome has no
+    // toolbar to open their popups from, so they open as tabs.
+    private fun showExtensions() {
+        SayaBridge.send("ext.list") { reply ->
+            val exts = reply.optJSONArray("result") ?: return@send
+            val pages = (0 until exts.length()).map { exts.getJSONObject(it) }.flatMap { e ->
+                listOf("popup" to "", "options" to " の設定").mapNotNull { (key, suffix) ->
+                    e.optString(key).takeIf { it.isNotEmpty() && it != "null" }
+                        ?.let { Triple(e.getString("name") + suffix, e.getString("id"), it) }
+                }
+            }
+            AlertDialog.Builder(context)
+                .setTitle("拡張")
+                .apply {
+                    if (pages.isEmpty()) setMessage("saya-ext.sh で入れた拡張は無い")
+                    else setItems(pages.map { it.first }.toTypedArray()) { _, which ->
+                        val (_, id, page) = pages[which]
+                        SayaBridge.send("ext.open", JSONObject().put("id", id).put("page", page))
+                    }
+                }
+                .setNegativeButton("閉じる", null)
+                .show()
         }
     }
 
