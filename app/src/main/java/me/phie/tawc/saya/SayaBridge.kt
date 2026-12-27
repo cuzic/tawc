@@ -48,19 +48,27 @@ object SayaBridge {
     private val nextId = AtomicInteger()
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "saya-bridge-write") }
 
+    // The bound socket owns the listening fd: if it were only a local, GC would
+    // close the fd under LocalServerSocket (EBADF on accept; seen in release builds).
+    private var bound: LocalSocket? = null
+
     fun start(shareDir: File) {
         thread(name = "saya-bridge", isDaemon = true) {
-            try {
-                serve(File(shareDir, SOCKET_NAME))
-            } catch (e: IOException) {
-                Log.w(TAG, "bridge socket failed", e)
+            while (true) {
+                try {
+                    serve(File(shareDir, SOCKET_NAME))
+                } catch (e: IOException) {
+                    Log.w(TAG, "bridge socket failed; listening again", e)
+                    bound?.close()
+                    Thread.sleep(1000)
+                }
             }
         }
     }
 
     private fun serve(path: File) {
         path.delete()
-        val bound = LocalSocket(LocalSocket.SOCKET_STREAM)
+        val bound = LocalSocket(LocalSocket.SOCKET_STREAM).also { this.bound = it }
         bound.bind(LocalSocketAddress(path.path, LocalSocketAddress.Namespace.FILESYSTEM))
         val server = LocalServerSocket(bound.fileDescriptor)
         Log.i(TAG, "bridge listening at $path")
