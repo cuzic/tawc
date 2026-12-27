@@ -176,7 +176,10 @@ android {
             val variantMethods = if (variant.buildType == "release") releaseMethods else debugMethods
             // Saya: the released app is its own, not upstream TAWC (debug keeps
             // me.phie.tawc.dev so dev installs and their rootfs stay).
-            if (variant.buildType == "release") variant.applicationId.set("io.github.cuzic.saya")
+            // -PsayaAppId=io.github.cuzic.saya.test: a test build beside the installed one.
+            if (variant.buildType == "release") {
+                variant.applicationId.set(providers.gradleProperty("sayaAppId").getOrElse("io.github.cuzic.saya"))
+            }
             if ("proot" !in variantMethods) {
                 variant.packaging.jniLibs.excludes.addAll(
                     "**/libproot.so",
