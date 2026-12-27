@@ -128,6 +128,11 @@ internal object AptCommon {
             export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
             export DEBIAN_FRONTEND=noninteractive
             set -e
+            # The base image may ship its build-day indexes, and unpacking
+            # stamps them with today's mtime: apt then sends
+            # If-Modified-Since, the mirror answers 304, and a week-old
+            # InRelease fails as expired. Fetch them fresh.
+            rm -rf /var/lib/apt/lists/*
             apt-get update
             """.trimIndent(),
             onLine = filteringLog(log),
