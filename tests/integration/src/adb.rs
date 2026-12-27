@@ -928,6 +928,12 @@ pub fn get_xwayland() -> io::Result<bool> {
 
 /// Set the global pointer emulation (`none`, `hover`, `full`) through the
 /// same broker action used by Settings.
+/// Saya: switch page fullscreen as the bridge would (the focused Activity
+/// goes immersive and hides the bar).
+pub fn set_page_fullscreen(value: bool) -> io::Result<Output> {
+    broker_action("set-page-fullscreen", &[("value", if value { "true" } else { "false" })])
+}
+
 pub fn set_pointer_emulation(mode: &str) -> io::Result<Output> {
     broker_action("set-pointer-emulation", &[("value", mode)])
 }

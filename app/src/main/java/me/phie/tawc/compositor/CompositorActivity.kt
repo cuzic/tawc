@@ -83,7 +83,8 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         )
     }
     /** Set in onCreate from intent.data (a `tawc://activity/<id>` URI). */
-    private lateinit var activityId: String
+    lateinit var activityId: String
+        private set
     /** Set when this task was opened by a launcher tap ([launchIntent]). */
     private var launchId: String? = null
     private var launchSplash: LaunchSplash? = null

@@ -365,8 +365,8 @@ fn test_initial_configure_waits_for_real_host_size() {
         .expect("start initial-configure debug app");
     app.wait_for("INITIAL_OUTPUT_GLOBALS", TIMEOUT)
         .expect("initial registry marker");
-    app.wait_for_tag_value("CONFIGURE_STATE", "maximized", TIMEOUT)
-        .expect("initial configure should include maximized state");
+    app.wait_for_tag_value("CONFIGURE_STATE", "fullscreen", TIMEOUT)
+        .expect("initial configure should include fullscreen state (Saya keeps toplevels fullscreen)");
     app.wait_for_tag_value("CONFIGURE_ACTIVE", "1", TIMEOUT)
         .expect("initial configure should include pending active focus state");
     app.wait_for_tag_value("DECORATION_MODE", "server-side", TIMEOUT)

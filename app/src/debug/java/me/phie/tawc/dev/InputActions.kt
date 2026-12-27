@@ -710,6 +710,7 @@ internal object InputActions {
                 NativeBridge.nativeSetOutputScale(Settings.outputScale)
                 NativeBridge.nativeSetXwaylandEnabled(Settings.xwayland)
                 NativeBridge.nativeSetPointerEmulation(Settings.pointerEmulation.ordinal)
+                me.phie.tawc.saya.SayaBridge.setPageFullscreen(false)
                 clearRecordingImeOutput()
                 NativeBridge.activeInputConnection = null
                 NativeBridge.imeOutput = RecordingImeOutput()

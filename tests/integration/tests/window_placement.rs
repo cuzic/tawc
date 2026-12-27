@@ -98,6 +98,7 @@ fn screenshot(
     role: &str,
     size: impl Fn(&CompositorState) -> (i32, i32),
 ) -> (CompositorState, WindowPlacement, adb::RawScreenshot) {
+    tawc_integration::helpers::cover_screen();
     let deadline = std::time::Instant::now() + TIMEOUT;
     loop {
         let state = compositor::query_state(TIMEOUT).expect("query compositor state");
@@ -226,6 +227,8 @@ fn test_small_window_is_centered() {
 #[test]
 fn test_pointer_on_centered_window() {
     tawc_integration::helpers::test_init();
+    // Saya defaults to none, which leaves the seat without a pointer.
+    tawc_integration::helpers::assert_broker_ok(adb::set_pointer_emulation("hover").expect("set-pointer-emulation"), "set-pointer-emulation");
     with_scene("small", |app| {
         let (_, window) = wait_for_window(1, "toplevel", (SMALL_W as i32, SMALL_H as i32));
         let (sx, sy) = window.to_screen(40.0, 25.0);

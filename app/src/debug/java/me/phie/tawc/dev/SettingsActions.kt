@@ -47,6 +47,7 @@ internal object SettingsActions {
         ActionRegistry.register("get-xwayland", GetXwaylandAction)
         ActionRegistry.register("set-pointer-emulation", SetPointerEmulationAction)
         ActionRegistry.register("get-pointer-emulation", GetPointerEmulationAction)
+        ActionRegistry.register("set-page-fullscreen", SetPageFullscreenAction)
         ActionRegistry.register("set-ando", SetAndoAction)
         ActionRegistry.register("get-ando", GetAndoAction)
     }
@@ -122,6 +123,27 @@ internal object SettingsActions {
             Settings.pointerEmulation = mode
             NativeBridge.nativeSetPointerEmulation(mode.ordinal)
             ctx.out(mode.key)
+            return 0
+        }
+    }
+
+    /** Saya: what the bridge does on a page's fullscreen change (immersive
+     *  Activity, bar hidden). Tests that compare the screen with the host use it,
+     *  since a client's own fullscreen request no longer goes immersive. */
+    private object SetPageFullscreenAction : BrokerAction {
+        override fun run(args: Map<String, String>, ctx: ActionContext): Int {
+            val value = when (args["value"]) {
+                "true" -> true
+                "false" -> false
+                else -> return ctx.fail("set-page-fullscreen: --arg value=true|false required")
+            }
+            // The newest window, which may not have taken focus yet.
+            DevActivityTracker.liveActivities()
+                .filterIsInstance<me.phie.tawc.compositor.CompositorActivity>()
+                .lastOrNull()
+                ?.let { me.phie.tawc.saya.SayaBridge.activityId = it.activityId }
+            me.phie.tawc.saya.SayaBridge.setPageFullscreen(value)
+            ctx.out(value.toString())
             return 0
         }
     }

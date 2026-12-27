@@ -113,10 +113,15 @@ object SayaBridge {
         main.post { onActiveTab?.invoke(url, title) }
     }
 
-    private fun setPageFullscreen(value: Boolean) {
+    /** Page fullscreen drives the focused Activity's immersive mode (also the debug `set-page-fullscreen`). */
+    fun setPageFullscreen(value: Boolean) {
         if (pageFullscreen == value) return
         pageFullscreen = value
-        activityId?.let { NativeBridge.setActivityFullscreen(it, value) }
+        activityId?.let {
+            // Tell the compositor first (host state, redraw), then Android (immersive).
+            NativeBridge.nativeOnActivityFullscreenChanged(it, value)
+            NativeBridge.setActivityFullscreen(it, value)
+        }
     }
 
     /** Send a command. [reply] gets `{id, ok, result | error}` on the main thread. */

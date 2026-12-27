@@ -232,7 +232,7 @@ impl PointerWait for DebugApp {
 
 #[test]
 fn test_pointer_motion_targets_toplevel() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_touch(|app| {
         let before = baseline(app);
         adb::inject_pointer_move().expect("inject-pointer move");
@@ -257,7 +257,7 @@ fn test_pointer_motion_targets_toplevel() {
 /// mouse buttons through `onTouchEvent` delivers both.
 #[test]
 fn test_pointer_click_does_not_also_touch() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_touch(|app| {
         let before = settle_pointer_in_window(app);
         adb::inject_pointer_click("primary").expect("inject-pointer click");
@@ -292,7 +292,7 @@ fn test_pointer_click_does_not_also_touch() {
 /// never become a pointer button.
 #[test]
 fn test_touch_tap_does_not_become_pointer() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_touch(|app| {
         let before = baseline(app);
         adb::inject_touch("tap").expect("inject-touch tap");
@@ -306,6 +306,13 @@ fn test_touch_tap_does_not_become_pointer() {
             "touchscreen tap must not produce a pointer button"
         );
     });
+}
+
+/// Saya defaults pointer emulation to none, which leaves the seat without a
+/// pointer on a device with no mouse; these tests start from upstream's hover.
+fn init() {
+    tawc_integration::helpers::test_init();
+    set_pointer_emulation("hover");
 }
 
 fn set_pointer_emulation(mode: &str) {
@@ -331,7 +338,7 @@ fn input_lines(app: &DebugApp, skip: usize) -> Vec<String> {
 /// froze without this.
 #[test]
 fn test_hover_emulation_touch_drag_moves_pointer() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_touch(|app| {
         let before = baseline(app);
         adb::inject_touch("drag").expect("inject-touch drag");
@@ -359,7 +366,7 @@ fn test_hover_emulation_touch_drag_moves_pointer() {
 
 #[test]
 fn test_no_emulation_touch_leaves_pointer_alone() {
-    tawc_integration::helpers::test_init();
+    init();
     set_pointer_emulation("none");
     with_wayland_touch(|app| {
         let before = baseline(app);
@@ -377,7 +384,7 @@ fn test_no_emulation_touch_leaves_pointer_alone() {
 
 #[test]
 fn test_full_emulation_tap_clicks() {
-    tawc_integration::helpers::test_init();
+    init();
     set_pointer_emulation("full");
     with_wayland_touch(|app| {
         let before = baseline(app);
@@ -393,7 +400,7 @@ fn test_full_emulation_tap_clicks() {
 
 #[test]
 fn test_full_emulation_drag_holds_left_button() {
-    tawc_integration::helpers::test_init();
+    init();
     set_pointer_emulation("full");
     with_wayland_touch(|app| {
         let skip = input_lines(app, 0).len();
@@ -419,7 +426,7 @@ fn test_full_emulation_drag_holds_left_button() {
 
 #[test]
 fn test_full_emulation_long_press_right_clicks() {
-    tawc_integration::helpers::test_init();
+    init();
     set_pointer_emulation("full");
     with_wayland_touch(|app| {
         let before = baseline(app);
@@ -444,7 +451,7 @@ fn test_full_emulation_long_press_right_clicks() {
 /// wrap every click in a crossing pair, which closes GTK menus mid-click.
 #[test]
 fn test_click_sequence_sends_no_leave() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_touch(|app| {
         let before = settle_pointer_in_window(app);
         adb::inject_pointer_click("primary").expect("inject-pointer click");
@@ -466,7 +473,7 @@ fn test_click_sequence_sends_no_leave() {
 
 #[test]
 fn test_pointer_buttons_map_to_evdev_codes() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_touch(|app| {
         let mut expected = Vec::new();
         let mut before = settle_pointer_in_window(app);
@@ -501,7 +508,7 @@ fn test_pointer_buttons_map_to_evdev_codes() {
 /// the compositor would send Escape (or dismiss a popup) on top of BTN_SIDE.
 #[test]
 fn test_back_button_does_not_run_android_back() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_touch(|app| {
         let before = settle_pointer_in_window(app);
         let keys_before = app.count_with_tag("KEY");
@@ -522,7 +529,7 @@ fn test_back_button_does_not_run_android_back() {
 /// 15 logical pixels in the legacy `axis` value.
 #[test]
 fn test_wheel_scroll_direction_and_units() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_touch(|app| {
         let before = settle_pointer_in_window(app);
         adb::inject_pointer_scroll(1.0).expect("inject-pointer scroll up");
@@ -567,7 +574,7 @@ fn test_wheel_scroll_direction_and_units() {
 /// at all, because Android and Wayland agree on positive-right.
 #[test]
 fn test_wheel_scroll_signs() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_touch(|app| {
         let mut before = settle_pointer_in_window(app);
         adb::inject_pointer_scroll(-1.0).expect("inject-pointer scroll down");
@@ -606,7 +613,7 @@ fn test_wheel_scroll_signs() {
 /// crossings included.
 #[test]
 fn test_every_event_group_ends_with_one_frame() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_touch(|app| {
         fn groups(b: Baseline) -> usize {
             b.enter + b.leave + b.motion + b.button + b.axis
@@ -650,7 +657,7 @@ fn test_every_event_group_ends_with_one_frame() {
 /// like touch. The scene places the subsurface under the injection point.
 #[test]
 fn test_pointer_subsurface_target() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_subsurface(|app| {
         app.wait_for_tag_value("SURFACE_READY", "subsurface", TIMEOUT)
             .expect("subsurface ready");
@@ -672,7 +679,7 @@ fn test_pointer_subsurface_target() {
 /// and the reason Firefox/WebRender works at all.
 #[test]
 fn test_pointer_respects_empty_input_region() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_subsurface_input_empty(|app| {
         app.wait_for_tag_value("SURFACE_READY", "subsurface", TIMEOUT)
             .expect("subsurface ready");
@@ -696,7 +703,7 @@ fn test_pointer_respects_empty_input_region() {
 /// coordinates include its shadow / window-geometry offset.
 #[test]
 fn test_pointer_popup_target() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_popup(|app| {
         app.wait_for_tag_value("SURFACE_READY", "popup", TIMEOUT)
             .expect("popup ready");
@@ -721,7 +728,7 @@ fn test_pointer_popup_target() {
 /// through logs — motion and axis are far too high-volume to log.
 #[test]
 fn test_state_query_reports_pointer() {
-    tawc_integration::helpers::test_init();
+    init();
     with_wayland_touch(|app| {
         settle_pointer_in_window(app);
         let state = String::from_utf8_lossy(

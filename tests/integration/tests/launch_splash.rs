@@ -196,7 +196,7 @@ fn test_entry_without_pointer_override_uses_global() {
     let mut fx = Fixture::new();
     fx.plant("tawc-splash-noptr", &format!("exec {WAYLAND_APP} render-pattern"));
     let launch = fx.launch("tawc-splash-noptr", None);
-    assert_eq!(touch_emulation_on(&launch), "hover");
+    assert_eq!(touch_emulation_on(&launch), "none"); // Saya's global default
 }
 
 /// X11 windows all belong to Xwayland's client, so the override follows

@@ -86,7 +86,7 @@ fn test_shm_render_pattern_orientation_pixels() {
     tawc_integration::helpers::test_init();
     let mut app = start_wayland_debug_render_pattern(BACKEND, WAYLAND_DEBUG_ENV);
     compositor::wait_for_rendered_toplevels(1, TIMEOUT).expect("render-pattern visible");
-    std::thread::sleep(Duration::from_millis(250));
+    tawc_integration::helpers::cover_screen();
 
     let state = compositor::query_state(TIMEOUT).expect("query compositor state");
     assert_eq!(state.surfaces_shm, 1, "render-pattern should use one SHM surface: {state:?}");

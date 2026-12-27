@@ -421,6 +421,38 @@ pub fn firefox_profile_cleanup(backend: GraphicsBackend) {
     );
 }
 
+/// Saya: a client's fullscreen request no longer makes the Activity
+/// immersive; page fullscreen (here through the debug broker) does. Turn it
+/// on and wait until the host covers the whole screen and has drawn again.
+pub fn cover_screen() {
+    let before = crate::compositor::query_state(TIMEOUT).expect("query compositor state").frames;
+    assert_broker_ok(
+        crate::adb::set_page_fullscreen(true).expect("set-page-fullscreen"),
+        "set-page-fullscreen",
+    );
+    let screen = crate::adb::screencap_raw().expect("raw screencap");
+    let want = (screen.width as i32, screen.height as i32);
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    let covered = loop {
+        let state = crate::compositor::query_state(TIMEOUT).expect("query compositor state");
+        if (state.output_physical_w, state.output_physical_h) == want && state.frames > before {
+            break state.frames;
+        }
+        assert!(std::time::Instant::now() < deadline, "host never covered the screen: {state:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    // The first frame after the resize can land before the new SurfaceView
+    // buffers are on screen; wait for the next one (a static scene may not
+    // draw again, so this wait is bounded rather than required).
+    let next = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < next
+        && crate::compositor::query_state(TIMEOUT).expect("query compositor state").frames <= covered
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+}
+
 pub fn assert_broker_ok(output: std::process::Output, action: &str) {
     assert!(
         output.status.success(),
