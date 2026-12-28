@@ -244,6 +244,19 @@
             android:excludeFromRecents="true"
             android:taskAffinity="" />
 
+        <!-- Saya: a tap on one of Chrome's notifications (invisible; brings Chrome to the front). -->
+        <activity
+            android:name=".saya.SayaNotifications$TapActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Tawc.DialogHost"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
+
+        <receiver
+            android:name=".saya.SayaNotifications$DismissReceiver"
+            android:exported="false" />
+
         <!-- Saya: http(s) links from other apps open in Chrome. No host in the filter, which is
              what makes Saya eligible as Android's default browser. -->
         <activity

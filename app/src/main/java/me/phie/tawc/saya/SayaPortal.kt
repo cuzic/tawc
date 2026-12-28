@@ -11,7 +11,9 @@ import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
 import android.widget.Toast
+import me.phie.tawc.BuildConfig
 import me.phie.tawc.install.InstallationStore
+import me.phie.tawc.notify.NotificationServer
 import me.phie.tawc.notify.DBusConnection
 import me.phie.tawc.notify.DBusMessage
 import me.phie.tawc.notify.Variant
@@ -27,6 +29,7 @@ import java.util.concurrent.Executors
  * SaveFile creates the document with Android's "save as", hands Chrome a path in /tmp/saya-saved,
  * and copies the file into the document each time Chrome finishes writing it there.
  * Folders answer "cancelled" for now.
+ * The same connection serves Chrome's notifications ([SayaNotifications]).
  */
 internal object SayaPortal {
     private const val TAG = "saya"
@@ -55,6 +58,7 @@ internal object SayaPortal {
 
     fun init(context: Context) {
         app = context.applicationContext
+        SayaNotifications.init(app)
         // Chrome asks for the portal once, when it starts: be on the bus the moment saya-chrome starts it
         val tmp = File(rootfs(), "tmp")
         watcher = object : FileObserver(tmp, CREATE) {
@@ -97,8 +101,12 @@ internal object SayaPortal {
             { runCatching { s.shutdownInput() }; runCatching { s.close() }; Unit },
             uids = listOf(0L, android.os.Process.myUid().toLong()), name = "saya-dbus",
         )
-        c.handler = { handle(c, it) }
         c.onError = { Log.w(TAG, "portal: ${it.message}") }
+        // Chrome looks for a notification server once, at start: own the name with the portal's.
+        // The server takes the connection's calls and passes it what isn't a notification.
+        val notes = NotificationServer(c, SayaNotifications, BuildConfig.VERSION_NAME, other = { handle(c, it) })
+        val notifying = runCatching { notes.register() }.getOrDefault(false)
+        if (!notifying) Log.w(TAG, "portal: another notification server runs")
         // DO_NOT_QUEUE; 1 primary owner, 4 already owner
         val r = c.call(DBusConnection.BUS, DBusConnection.BUS_PATH, DBusConnection.BUS, "RequestName", "su", listOf(NAME, 4L))[0]
         if (r != 1L && r != 4L) {
@@ -108,27 +116,29 @@ internal object SayaPortal {
         }
         conn?.close()
         conn = c
-        Log.i(TAG, "portal: serving FileChooser")
+        if (notifying) SayaNotifications.server = notes
+        Log.i(TAG, "portal: serving FileChooser and Notifications")
     }
 
-    private fun handle(c: DBusConnection, msg: DBusMessage) {
-        if (msg.type != DBusMessage.METHOD_CALL) return
+    /** A portal call: answers it and is true. Anything else is false, for the notification server. */
+    private fun handle(c: DBusConnection, msg: DBusMessage): Boolean {
+        if (msg.type != DBusMessage.METHOD_CALL) return false
         try {
             when {
-                msg.path == PATH && msg.iface == PROPERTIES -> properties(c, msg)
+                msg.path == PATH && msg.iface == PROPERTIES && msg.body.getOrNull(0) == IFACE -> properties(c, msg)
                 msg.path == PATH && (msg.iface == IFACE || msg.iface == null) && msg.member == "OpenFile" -> openFile(c, msg)
                 msg.path == PATH && (msg.iface == IFACE || msg.iface == null) && msg.member == "SaveFile" -> saveFile(c, msg)
                 // Close of a request: Android's picker can't be taken down from here; its answer still comes
                 msg.iface == REQUEST && msg.member == "Close" -> c.reply(msg)
-                else -> c.error(msg, ERR_UNKNOWN, "no method ${msg.iface}.${msg.member}")
+                else -> return false
             }
         } catch (e: RuntimeException) {
             c.error(msg, ERR_ARGS, e.message ?: "invalid arguments")
         }
+        return true
     }
 
     private fun properties(c: DBusConnection, msg: DBusMessage) {
-        if (msg.body.getOrNull(0) != IFACE) return c.error(msg, "org.freedesktop.DBus.Error.UnknownInterface", "no interface ${msg.body.getOrNull(0)}")
         val all = mapOf("version" to Variant("u", 4L))
         when (msg.member) {
             "Get" -> all[msg.body.getOrNull(1)]?.let { c.reply(msg, "v", listOf(it)) }
