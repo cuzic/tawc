@@ -131,6 +131,8 @@ class MainActivity : AppCompatActivity() {
         requestNotificationPermissionIfNeeded()
         if (me.phie.tawc.saya.SayaWelcomeActivity.shouldShow(this)) {
             startActivity(Intent(this, me.phie.tawc.saya.SayaWelcomeActivity::class.java))
+        } else if (savedInstanceState == null && intent?.action == Intent.ACTION_MAIN) {
+            me.phie.tawc.saya.SayaStartup.maybeStart(this)
         }
         // A new home task: any earlier self-removal is over, whether or
         // not onTaskRemoved saw it.

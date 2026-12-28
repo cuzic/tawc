@@ -40,6 +40,9 @@ object SayaBridge {
     @Volatile var pageFullscreen = false
         private set
     @Volatile private var out: OutputStream? = null
+
+    /** Chrome's bridge-host is attached (so Chrome is running). */
+    val connected: Boolean get() = out != null
     private val main = Handler(Looper.getMainLooper())
     private val pending = ConcurrentHashMap<Int, (JSONObject) -> Unit>()
 
