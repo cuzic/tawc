@@ -7,6 +7,10 @@
 #   app/src/main/res/drawable/ic_tawc_logo.xml          the mark at full size
 #   app/src/main/res/drawable/ic_launcher_foreground.xml  + safe-zone scale
 #   app/src/main/res/values/icon_colors.xml             background colour
+#   app/src/main/res/drawable/ic_launcher_monochrome.xml  themed-icon layer:
+#                                     the foreground without the fills
+#                                     listed in MONO_DROP, so they read as
+#                                     holes when the launcher tints it
 #   fastlane/metadata/android/en-US/images/icon.png     F-Droid store icon
 #   app/src/debug/res/drawable/ic_launcher_foreground.xml
 #                                     the launcher foreground, recoloured
@@ -61,6 +65,9 @@ SAFE_ZONE_SCALE=0.60
 # fill's saturation and lightness: 275 turns the orange mark purple.
 DEV_HUE=275
 
+# Fills left out of the monochrome layer (the light insides).
+MONO_DROP="#D9EFB4 #EAF8D6 #FFFFFF"
+
 for arg in "$@"; do
     case "$arg" in
         --size=*) SIZE="${arg#--size=}" ;;
@@ -76,11 +83,12 @@ command -v python3 >/dev/null || { echo "ERROR: python3 not found" >&2; exit 1; 
 work="$(mktemp -d -t tawc-icon-XXXXXX)"
 trap 'rm -rf "$work"' EXIT
 
-python3 - "$SOURCE" "$work" "$SAFE_ZONE_SCALE" "$DEV_HUE" <<'PY'
+python3 - "$SOURCE" "$work" "$SAFE_ZONE_SCALE" "$DEV_HUE" "$MONO_DROP" <<'PY'
 import colorsys, re, sys, xml.etree.ElementTree as ET
 
 source, outdir, safe_scale = sys.argv[1], sys.argv[2], float(sys.argv[3])
 dev_hue = float(sys.argv[4]) / 360
+mono_drop = set(sys.argv[5].upper().split())
 SVG = "{http://www.w3.org/2000/svg}"
 INK = "{http://www.inkscape.org/namespaces/inkscape}"
 SODI = "{http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd}"
@@ -298,6 +306,13 @@ outputs = [
 ]
 
 
+all_paths = paths
+paths = [(st, dict(p, fill="#000000")) for st, p in all_paths if p["fill"] not in mono_drop]
+outputs += [("ic_launcher_monochrome.xml", android_vector(
+    safe_scale, note="The themed (monochrome) launcher icon layer.\n\n     "))]
+paths = all_paths
+
+
 def dev_fill(fill):
     """`fill` with its hue set to dev_hue; greys and non-hex fills kept."""
     if not re.fullmatch(r"#[0-9A-F]{6}", fill):
@@ -348,6 +363,7 @@ vector_outputs=(
     "$RES_DIR/drawable/ic_tawc_logo.xml:ic_tawc_logo.xml"
     "$RES_DIR/drawable/ic_launcher_foreground.xml:ic_launcher_foreground.xml"
     "$RES_DIR/values/icon_colors.xml:icon_colors.xml"
+    "$RES_DIR/drawable/ic_launcher_monochrome.xml:ic_launcher_monochrome.xml"
     "$DEV_RES_DIR/drawable/ic_launcher_foreground.xml:dev_ic_launcher_foreground.xml"
 )
 
