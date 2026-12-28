@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.content.ServiceConnection
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -406,14 +405,6 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    /** Configuration changes include a keyboard cover folding away or back
-     *  (`keyboardHidden`): re-ask, so the on-screen keyboard follows it
-     *  ([physicalKeyboardInUse]). */
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        if (initialized && hasWindowFocus()) NativeBridge.replayPendingKeyboardForActivity(activityId, this)
-    }
-
     internal fun showKeyboardFromCompositor() {
         if (!initialized) return
         surfaceView.requestFocus()
@@ -489,9 +480,13 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     private fun immersive() =
         compositorFullscreen || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    /** Also a keyboard cover folding away or back (`keyboardHidden`): re-ask,
+     *  so the on-screen keyboard follows it ([physicalKeyboardInUse]). */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (initialized) applyCompositorFullscreen(compositorFullscreen)
+        if (!initialized) return
+        applyCompositorFullscreen(compositorFullscreen)
+        if (hasWindowFocus()) NativeBridge.replayPendingKeyboardForActivity(activityId, this)
     }
 
     private fun applyCompositorFullscreen(compositorFullscreen: Boolean) {
