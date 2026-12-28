@@ -14,6 +14,7 @@ import kotlin.math.roundToInt
  */
 object SayaDevice {
     fun handle(op: String, args: JSONObject, activity: Activity?): Any {
+        if (op == "share.send") return share(activity ?: throw IllegalStateException("no Saya window"), args)
         if (op == "display.keepOn") {
             return keepOn(activity ?: throw IllegalStateException("no Saya window"), args.opt("value") as? Boolean)
         }
@@ -72,6 +73,16 @@ object SayaDevice {
         val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         val on = asked[activity] == true || (inhibited && SayaBridge.window?.get() === activity)
         if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+    }
+
+    // A page's navigator.share (title, text, url): Android's share sheet, text and url joined as Chrome on Android does.
+    private fun share(activity: Activity, args: JSONObject): Boolean {
+        val text = listOf("text", "url").mapNotNull { k -> args.optString(k).takeIf { it.isNotEmpty() } }.joinToString(" ")
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TEXT, text)
+        args.optString("title").takeIf { it.isNotEmpty() }?.let { send.putExtra(android.content.Intent.EXTRA_SUBJECT, it) }
+        activity.startActivity(android.content.Intent.createChooser(send, args.optString("title").ifEmpty { null }))
+        return true
     }
 
     private fun volume(activity: Activity, value: Double?): Double {
