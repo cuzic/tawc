@@ -76,14 +76,49 @@ object SayaDevice {
         if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
     }
 
-    // A page's navigator.share (title, text, url): Android's share sheet, text and url joined as Chrome on Android does.
+    // A page's navigator.share (title, text, url, files): Android's share sheet, text and url joined as Chrome on Android does.
     private fun share(activity: Activity, args: JSONObject): Boolean {
         val text = listOf("text", "url").mapNotNull { k -> args.optString(k).takeIf { it.isNotEmpty() } }.joinToString(" ")
-        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(android.content.Intent.EXTRA_TEXT, text)
+        val uris = args.optJSONArray("files")?.let { sharedFiles(activity, it) }.orEmpty()
+        val send = when (uris.size) {
+            0 -> android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+            1 -> android.content.Intent(android.content.Intent.ACTION_SEND).setType(uris[0].second)
+                .putExtra(android.content.Intent.EXTRA_STREAM, uris[0].first)
+            else -> android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).setType(commonType(uris.map { it.second }))
+                .putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, ArrayList(uris.map { it.first }))
+        }
+        if (text.isNotEmpty()) send.putExtra(android.content.Intent.EXTRA_TEXT, text)
         args.optString("title").takeIf { it.isNotEmpty() }?.let { send.putExtra(android.content.Intent.EXTRA_SUBJECT, it) }
+        if (uris.isNotEmpty()) {
+            // the chooser and the chosen app read the files through ClipData's grant
+            send.clipData = android.content.ClipData.newRawUri(null, uris[0].first).apply { uris.drop(1).forEach { addItem(android.content.ClipData.Item(it.first)) } }
+            send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         activity.startActivity(android.content.Intent.createChooser(send, args.optString("title").ifEmpty { null }))
         return true
+    }
+
+    /** The page's files ({name, type, data: base64}) written under the cache (a day's kept), as content URIs and their types. */
+    private fun sharedFiles(activity: Activity, files: org.json.JSONArray): List<Pair<android.net.Uri, String>> {
+        val base = java.io.File(activity.cacheDir, "saya-share")
+        val old = System.currentTimeMillis() - 24 * 3600_000L
+        base.listFiles()?.filter { it.lastModified() < old }?.forEach { it.deleteRecursively() }
+        val dir = java.io.File(base, java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+        return (0 until files.length()).map { i ->
+            val f = files.getJSONObject(i)
+            val name = f.optString("name").replace('/', '_').takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "file"
+            val file = java.io.File(dir, if (java.io.File(dir, name).exists()) "${i + 1}-$name" else name)
+            file.writeBytes(android.util.Base64.decode(f.getString("data"), android.util.Base64.DEFAULT))
+            androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.files", file) to
+                f.optString("type").ifEmpty { "application/octet-stream" }
+        }
+    }
+
+    /** One MIME type for several files: the same type, else the same kind with *, else * / *. */
+    internal fun commonType(types: List<String>): String = when {
+        types.distinct().size == 1 -> types[0]
+        types.map { it.substringBefore('/') }.distinct().size == 1 -> types[0].substringBefore('/') + "/*"
+        else -> "*/*"
     }
 
     private fun volume(activity: Activity, value: Double?): Double {
