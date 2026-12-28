@@ -33,7 +33,8 @@ import java.util.concurrent.Executors
  * and copies the file into the document each time Chrome finishes writing it there.
  * Folders answer "cancelled" for now.
  * The same connection serves Chrome's notifications ([SayaNotifications]) and its screen-saver
- * inhibit (the screen stays on while a video plays, [SayaDevice.setInhibited]).
+ * inhibit (the screen stays on while a video plays, [SayaDevice.setInhibited]) and what Chrome
+ * reads about the desktop ([SayaDesktop]).
  */
 internal object SayaPortal {
     private const val TAG = "saya"
@@ -53,6 +54,7 @@ internal object SayaPortal {
     private const val BIG = 50L shl 20
 
     private lateinit var app: Context
+    private val secrets by lazy { SayaSecrets(app) }
     @Volatile private var conn: DBusConnection? = null
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "saya-portal") }
 
@@ -64,13 +66,19 @@ internal object SayaPortal {
         app = context.applicationContext
         SayaNotifications.init(app)
         SayaMedia.init(app)
+        SayaDesktop.init(app)
         // Chrome asks for the portal once, when it starts: be on the bus the moment saya-chrome starts it
         val tmp = File(rootfs(), "tmp")
         watcher = object : FileObserver(tmp, CREATE) {
             override fun onEvent(event: Int, path: String?) {
-                if (path == SOCKET.substringAfter('/')) connect(fresh = true)
+                if (path != SOCKET.substringAfter('/')) return
+                connect(fresh = true)
+                SayaOpen.watch(app)
             }
         }.apply { startWatching() }
+        SayaOpen.watch(app)
+        // a mark from an earlier app process: Chrome must wait for this one's names
+        File(rootfs(), "$SOCKET.ready").delete()
         connect()
     }
 
@@ -114,12 +122,16 @@ internal object SayaPortal {
         // what Chrome plays (MPRIS) as an Android media player
         val media = MediaPlayers(c, SayaMedia, SystemClock::elapsedRealtime)
         val notes = NotificationServer(c, SayaNotifications, BuildConfig.VERSION_NAME,
-            other = { handle(c, it) || saver.handle(it) }, clientGone = { saver.senderGone(it) }, signals = media::onSignal)
+            other = { handle(c, it) || saver.handle(it) || secrets.handle(c, it) || SayaDesktop.handle(c, it) }, clientGone = { saver.senderGone(it) }, signals = media::onSignal)
         val notifying = runCatching { notes.register() }.getOrDefault(false)
         if (!notifying) Log.w(TAG, "portal: another notification server runs")
         if (!runCatching { saver.register() }.getOrDefault(false)) Log.w(TAG, "portal: another screen saver runs")
         // the bus ends with Chrome, before any client-gone signal
-        c.onClosed = { saver.close(); media.close() }
+        c.onClosed = { saver.close(); media.close(); File(rootfs(), "$SOCKET.ready").delete() }
+        // before the portal's name, which saya-chrome waits for: Chrome looks for it once, at start,
+        // and without it takes what it encrypted with the stored key as lost
+        val sr = runCatching { c.call(DBusConnection.BUS, DBusConnection.BUS_PATH, DBusConnection.BUS, "RequestName", "su", listOf(SayaSecrets.NAME, 4L))[0] }
+        if (sr.getOrNull() != 1L && sr.getOrNull() != 4L) Log.w(TAG, "portal: no secret service: ${sr.exceptionOrNull()?.message ?: sr.getOrNull()}")
         // DO_NOT_QUEUE; 1 primary owner, 4 already owner
         val r = c.call(DBusConnection.BUS, DBusConnection.BUS_PATH, DBusConnection.BUS, "RequestName", "su", listOf(NAME, 4L))[0]
         if (r != 1L && r != 4L) {
@@ -131,6 +143,9 @@ internal object SayaPortal {
         conn = c
         if (notifying) SayaNotifications.server = notes
         media.start()
+        SayaDesktop.attach(c)
+        // saya-chrome starts Chrome once this is there (its names are all owned)
+        runCatching { File(rootfs(), "$SOCKET.ready").createNewFile() }
         Log.i(TAG, "portal: serving FileChooser and Notifications")
     }
 
@@ -139,7 +154,8 @@ internal object SayaPortal {
         if (msg.type != DBusMessage.METHOD_CALL) return false
         try {
             when {
-                msg.path == PATH && msg.iface == PROPERTIES && msg.body.getOrNull(0) == IFACE -> properties(c, msg)
+                msg.path == PATH && msg.iface == PROPERTIES -> properties(c, msg,
+                    if (msg.body.getOrNull(0) == IFACE) mapOf("version" to Variant("u", 4L)) else SayaDesktop.portalProperties(msg.body.getOrNull(0)) ?: return false)
                 msg.path == PATH && (msg.iface == IFACE || msg.iface == null) && msg.member == "OpenFile" -> openFile(c, msg)
                 msg.path == PATH && (msg.iface == IFACE || msg.iface == null) && msg.member == "SaveFile" -> saveFile(c, msg)
                 // Close of a request: Android's picker can't be taken down from here; its answer still comes
@@ -152,8 +168,7 @@ internal object SayaPortal {
         return true
     }
 
-    private fun properties(c: DBusConnection, msg: DBusMessage) {
-        val all = mapOf("version" to Variant("u", 4L))
+    private fun properties(c: DBusConnection, msg: DBusMessage, all: Map<String, Variant>) {
         when (msg.member) {
             "Get" -> all[msg.body.getOrNull(1)]?.let { c.reply(msg, "v", listOf(it)) }
                 ?: c.error(msg, "org.freedesktop.DBus.Error.UnknownProperty", "no property ${msg.body.getOrNull(1)}")

@@ -77,11 +77,14 @@ class SayaBar(context: Context) : LinearLayout(context) {
             val items = (0 until tabs.length()).map { tabs.getJSONObject(it) }
             val labels = items.map { t ->
                 (if (t.optBoolean("active")) "● " else "") + t.optString("title").ifBlank { t.optString("url") }
-            } + "＋ 新しいタブ" + "お気に入り…" + "ログイン情報を入れる…" + "拡張…" + "起動時に開くもの…" + "ホーム画面に追加…" + "ターミナル" + "Android のフォルダ…"
+            } + "＋ 新しいタブ" + "お気に入り…" + "ログイン情報を入れる…" + "拡張…" + "起動時に開くもの…" + "ホーム画面に追加…" + "ターミナル" + "Android のフォルダ…" + "ダウンロード"
             val dialog = AlertDialog.Builder(context)
                 .setTitle("タブ（長押しで閉じる）")
                 .setItems(labels.toTypedArray()) { _, which ->
-                    if (which == items.size + 7) {
+                    if (which == items.size + 8) {
+                        // --kiosk shows no download bubble: its list is the way to open or find a download
+                        SayaBridge.send("tabs.create", JSONObject().put("url", "chrome://downloads"))
+                    } else if (which == items.size + 7) {
                         SayaFolders.show(context)
                     } else if (which == items.size + 6) {
                         SayaStartup.openTerminal(context)

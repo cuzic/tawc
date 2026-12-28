@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SayaOpen checks that a path is in the rootfs or a connected Android folder before lending it -->
+<paths>
+    <root-path name="root" path="/" />
+</paths>

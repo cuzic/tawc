@@ -22,7 +22,7 @@ internal object SayaInstallProvider : TawcInstallProvider {
 
     private const val ASSETS = "saya"
     private const val GUEST_DIR = "/opt/saya"
-    private val EXECUTABLE = setOf("bridge-host", "saya-chrome", "setup.sh", "ext-sync.sh", "slim-rootfs.sh")
+    private val EXECUTABLE = setOf("bridge-host", "saya-chrome", "setup.sh", "ext-sync.sh", "slim-rootfs.sh", "xdg-open")
 
     private fun prefs(context: Context) = context.getSharedPreferences("saya", Context.MODE_PRIVATE)
 

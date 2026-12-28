@@ -14,6 +14,8 @@ import java.io.File
  * notes/battery.md there). Slices, not a full pause, so web push and notifications still come
  * in, at most a few seconds late. Left alone [SETTLE_MS] after leaving, while sound plays or a
  * download runs, and [AFTER_USE_MS] after either. Main thread only, except [wake].
+ * Back on screen after [LONG_STOP_MS] of slices, Chrome is told the system slept
+ * ([SayaDesktop.slept]), so it drops connections that went stale meanwhile.
  */
 object SayaPower {
     private const val TAG = "saya"
@@ -22,26 +24,28 @@ object SayaPower {
     private const val SLICE_MS = 3_000L
     private const val RUN_MS = 300L
     private const val FILES_EVERY_MS = 30_000L
+    private const val LONG_STOP_MS = 5 * 60_000L
 
     private val main = Handler(Looper.getMainLooper())
     private var visible = true
     private var freeUntil = 0L
     private var filesAt = 0L
     private var stopped = emptySet<Int>()
+    private var stoppingSince = 0L
 
     /** A Chrome window came on screen (true) or the last one went (false). */
     fun visible(value: Boolean) {
         visible = value
         main.removeCallbacks(tick)
         main.removeCallbacks(stop)
-        if (value) return resume()
+        if (value) return awake()
         freeUntil = maxOf(freeUntil, SystemClock.elapsedRealtime() + SETTLE_MS)
         main.postDelayed(tick, SETTLE_MS)
     }
 
     /** Someone needs Chrome now (a media button, a link): it runs for [SETTLE_MS]. Any thread. */
     fun wake() = main.post {
-        resume()
+        awake()
         if (visible) return@post
         freeUntil = maxOf(freeUntil, SystemClock.elapsedRealtime() + SETTLE_MS)
         main.removeCallbacks(stop)
@@ -62,8 +66,16 @@ object SayaPower {
 
     private val stop = Runnable {
         if (visible) return@Runnable
+        if (stoppingSince == 0L) stoppingSince = SystemClock.elapsedRealtime()
         stopped = chromeGroups()
         stopped.forEach { signal(it, OsConstants.SIGSTOP) }
+    }
+
+    /** Runs for good, not for a slice. */
+    private fun awake() {
+        resume()
+        if (stoppingSince != 0L && SystemClock.elapsedRealtime() - stoppingSince >= LONG_STOP_MS) SayaDesktop.slept()
+        stoppingSince = 0L
     }
 
     private fun resume() {

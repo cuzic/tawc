@@ -93,7 +93,7 @@
             android:theme="@style/Theme.Tawc.Compositor"
             android:documentLaunchMode="intoExisting"
             android:taskAffinity=""
-            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="stateHidden|adjustResize"
             android:enableOnBackInvokedCallback="false" />
 
@@ -270,6 +270,17 @@
 
         <!-- Saya: http(s) links from other apps open in Chrome. No host in the filter, which is
              what makes Saya eligible as Android's default browser. -->
+        <!-- SayaOpen: a file Linux asks to open (xdg-open), lent to the Android app chosen for it -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/saya_files" />
+        </provider>
+
         <activity
             android:name=".saya.SayaOpenLinkActivity"
             android:exported="true"
