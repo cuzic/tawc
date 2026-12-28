@@ -223,13 +223,15 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
 
     // Chrome does not take the xdg `suspended` state as hidden; minimising
     // through the bridge stops its video decode and rendering in the background.
+    // It minimises every Chrome window, so only when no host is on screen: a popup
+    // in its own task stops the opener's host, and a minimised popup takes no input.
     override fun onStart() {
         super.onStart()
-        me.phie.tawc.saya.SayaBridge.send("window.visible", org.json.JSONObject().put("value", true))
+        if (startedHosts++ == 0) me.phie.tawc.saya.SayaBridge.send("window.visible", org.json.JSONObject().put("value", true))
     }
 
     override fun onStop() {
-        me.phie.tawc.saya.SayaBridge.send("window.visible", org.json.JSONObject().put("value", false))
+        if (--startedHosts == 0) me.phie.tawc.saya.SayaBridge.send("window.visible", org.json.JSONObject().put("value", false))
         super.onStop()
     }
 
@@ -1086,6 +1088,9 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     }
 
     companion object {
+        /** Hosts between onStart and onStop (main thread only). */
+        private var startedHosts = 0
+
         private const val TAG = "tawc"
         private const val TASK_ICON_SIZE_DP = 96
         private const val EXTRA_LAUNCH_ID = "launchId"
