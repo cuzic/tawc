@@ -14,6 +14,7 @@ import android.widget.Toast
 import me.phie.tawc.BuildConfig
 import me.phie.tawc.install.InstallationStore
 import me.phie.tawc.notify.NotificationServer
+import me.phie.tawc.notify.ScreenSaver
 import me.phie.tawc.notify.DBusConnection
 import me.phie.tawc.notify.DBusMessage
 import me.phie.tawc.notify.Variant
@@ -29,7 +30,8 @@ import java.util.concurrent.Executors
  * SaveFile creates the document with Android's "save as", hands Chrome a path in /tmp/saya-saved,
  * and copies the file into the document each time Chrome finishes writing it there.
  * Folders answer "cancelled" for now.
- * The same connection serves Chrome's notifications ([SayaNotifications]).
+ * The same connection serves Chrome's notifications ([SayaNotifications]) and its screen-saver
+ * inhibit (the screen stays on while a video plays, [SayaDevice.setInhibited]).
  */
 internal object SayaPortal {
     private const val TAG = "saya"
@@ -104,9 +106,15 @@ internal object SayaPortal {
         c.onError = { Log.w(TAG, "portal: ${it.message}") }
         // Chrome looks for a notification server once, at start: own the name with the portal's.
         // The server takes the connection's calls and passes it what isn't a notification.
-        val notes = NotificationServer(c, SayaNotifications, BuildConfig.VERSION_NAME, other = { handle(c, it) })
+        // Chrome asks the screen saver to wait while a video plays
+        val saver = ScreenSaver(c) { SayaDevice.setInhibited(it.isNotEmpty()) }
+        val notes = NotificationServer(c, SayaNotifications, BuildConfig.VERSION_NAME,
+            other = { handle(c, it) || saver.handle(it) }, clientGone = { saver.senderGone(it) })
         val notifying = runCatching { notes.register() }.getOrDefault(false)
         if (!notifying) Log.w(TAG, "portal: another notification server runs")
+        if (!runCatching { saver.register() }.getOrDefault(false)) Log.w(TAG, "portal: another screen saver runs")
+        // the bus ends with Chrome, before any client-gone signal
+        c.onClosed = { saver.close() }
         // DO_NOT_QUEUE; 1 primary owner, 4 already owner
         val r = c.call(DBusConnection.BUS, DBusConnection.BUS_PATH, DBusConnection.BUS, "RequestName", "su", listOf(NAME, 4L))[0]
         if (r != 1L && r != 4L) {

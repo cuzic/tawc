@@ -39,14 +39,39 @@ object SayaDevice {
     }
 
     // FLAG_KEEP_SCREEN_ON: like brightness, it belongs to the window and ends with it.
+    // The flag is (an extension asked for that window) or (Chrome inhibits the screen saver and it is the focused one).
+    private val asked = java.util.WeakHashMap<Activity, Boolean>()
+    @Volatile private var inhibited = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
     private fun keepOn(activity: Activity, value: Boolean?): Boolean {
-        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        when (value) {
-            true -> activity.window.addFlags(flag)
-            false -> activity.window.clearFlags(flag)
-            null -> {}
+        if (value != null) {
+            asked[activity] = value
+            apply(activity)
         }
-        return activity.window.attributes.flags and flag != 0
+        return asked[activity] == true
+    }
+
+    /** Chrome holds (or let go of) org.freedesktop.ScreenSaver's Inhibit. Any thread. */
+    fun setInhibited(value: Boolean) {
+        main.post {
+            if (inhibited == value) return@post
+            inhibited = value
+            android.util.Log.i("saya", "screen saver: ${if (value) "inhibited" else "free"}")
+            asked.keys.toList().forEach(::apply)
+        }
+    }
+
+    /** A Saya window got focus: the inhibit moves to it. Main thread. */
+    fun focused(activity: Activity) {
+        asked.putIfAbsent(activity, false)
+        asked.keys.toList().forEach(::apply)
+    }
+
+    private fun apply(activity: Activity) {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        val on = asked[activity] == true || (inhibited && SayaBridge.window?.get() === activity)
+        if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
     }
 
     private fun volume(activity: Activity, value: Double?): Double {

@@ -355,6 +355,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         if (hasFocus) {
             me.phie.tawc.saya.SayaBridge.activityId = activityId
             me.phie.tawc.saya.SayaBridge.window = java.lang.ref.WeakReference(this)
+            me.phie.tawc.saya.SayaDevice.focused(this)
         }
         super.onWindowFocusChanged(hasFocus)
         if (!initialized) return
