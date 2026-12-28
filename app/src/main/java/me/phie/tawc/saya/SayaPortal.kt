@@ -288,6 +288,16 @@ internal object SayaPortal {
         return out.toList().ifEmpty { listOf("*/*") }
     }
 
+    /** Files another app shared, copied where Chrome reads them; [done] gets their file:// URLs (null: failed) on the main thread. */
+    fun importShared(uris: List<Uri>, done: (List<String>?) -> Unit) {
+        val main = Handler(Looper.getMainLooper())
+        if (!::app.isInitialized) return done(null)
+        executor.execute {
+            val urls = runCatching { copy(uris) }.onFailure { Log.w(TAG, "portal: copying the shared files failed", it) }.getOrNull()
+            main.post { done(urls) }
+        }
+    }
+
     private fun copy(uris: List<Uri>): List<String> {
         val base = File(rootfs(), PICKED)
         // a picked file is read when the page sends it, maybe much later: keep a day's
