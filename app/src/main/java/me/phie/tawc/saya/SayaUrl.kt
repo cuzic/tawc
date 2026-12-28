@@ -15,6 +15,17 @@ object SayaUrl {
         if (scheme.containsMatchIn(text) && !text.contains(' ')) return text
         if (local.matches(text)) return "http://$text"
         if (host.matches(text)) return "https://$text"
-        return "https://www.google.com/search?q=" + URLEncoder.encode(text, "UTF-8")
+        return search(text)
     }
+
+    private val webUrl = Regex("https?://[^\\s<>\"]+")
+
+    /** What another app shared as text: the first http(s) URL in it, else the text as typed, but only to a web page. */
+    fun fromShared(input: String): String? {
+        webUrl.find(input)?.let { return it.value }
+        val url = toUrl(input) ?: return null
+        return if (url.startsWith("https://") || url.startsWith("http://")) url else search(input.trim())
+    }
+
+    private fun search(text: String) = "https://www.google.com/search?q=" + URLEncoder.encode(text, "UTF-8")
 }

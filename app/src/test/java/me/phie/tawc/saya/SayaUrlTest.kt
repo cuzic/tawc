@@ -29,4 +29,14 @@ class SayaUrlTest {
         assertEquals("https://www.google.com/search?q=what+is+example.com", SayaUrl.toUrl("what is example.com"))
         assertNull(SayaUrl.toUrl("   "))
     }
+
+    @Test
+    fun sharedTextOpensItsLinkOrASearch() {
+        assertEquals("https://developer.mozilla.org/", SayaUrl.fromShared("Learn web development on MDN! https://developer.mozilla.org/"))
+        assertEquals("https://example.com/a?b=1", SayaUrl.fromShared("見て\nhttps://example.com/a?b=1 です"))
+        assertEquals("https://netflix.com", SayaUrl.fromShared("netflix.com"))
+        assertEquals("https://www.google.com/search?q=%E5%A4%A9%E6%B0%97", SayaUrl.fromShared("天気"))
+        assertEquals("https://www.google.com/search?q=javascript%3Aalert%281%29", SayaUrl.fromShared("javascript:alert(1)"))
+        assertNull(SayaUrl.fromShared(" "))
+    }
 }
