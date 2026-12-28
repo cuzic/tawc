@@ -92,12 +92,12 @@ internal object SayaMedia : MediaPlayers.Sink {
 
     private fun open(s: Shown, owner: String) {
         s.session.setCallback(object : MediaSession.Callback() {
-            override fun onPlay() = s.from.play(owner)
-            override fun onPause() = s.from.pause(owner)
-            override fun onStop() = s.from.stop(owner)
-            override fun onSkipToNext() = s.from.next(owner)
-            override fun onSkipToPrevious() = s.from.previous(owner)
-            override fun onSeekTo(pos: Long) = s.from.seekTo(owner, pos)
+            override fun onPlay() { SayaPower.wake(); s.from.play(owner) }
+            override fun onPause() { SayaPower.wake(); s.from.pause(owner) }
+            override fun onStop() { SayaPower.wake(); s.from.stop(owner) }
+            override fun onSkipToNext() { SayaPower.wake(); s.from.next(owner) }
+            override fun onSkipToPrevious() { SayaPower.wake(); s.from.previous(owner) }
+            override fun onSeekTo(pos: Long) { SayaPower.wake(); s.from.seekTo(owner, pos) }
         }, main)
         s.session.setSessionActivity(tapIntent(owner))
         s.session.isActive = true
@@ -200,6 +200,7 @@ internal object SayaMedia : MediaPlayers.Sink {
     class ButtonReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val s = shownFor(intent) ?: return
+            SayaPower.wake()
             val owner = s.player.owner
             when (intent.getStringExtra(EXTRA_ACTION)) {
                 PLAY -> s.from.play(owner)

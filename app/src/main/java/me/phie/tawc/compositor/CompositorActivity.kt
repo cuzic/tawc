@@ -223,11 +223,17 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     // in its own task stops the opener's host, and a minimised popup takes no input.
     override fun onStart() {
         super.onStart()
-        if (startedHosts++ == 0) me.phie.tawc.saya.SayaBridge.send("window.visible", org.json.JSONObject().put("value", true))
+        if (startedHosts++ == 0) {
+            me.phie.tawc.saya.SayaPower.visible(true)
+            me.phie.tawc.saya.SayaBridge.send("window.visible", org.json.JSONObject().put("value", true))
+        }
     }
 
     override fun onStop() {
-        if (--startedHosts == 0) me.phie.tawc.saya.SayaBridge.send("window.visible", org.json.JSONObject().put("value", false))
+        if (--startedHosts == 0) {
+            me.phie.tawc.saya.SayaBridge.send("window.visible", org.json.JSONObject().put("value", false))
+            me.phie.tawc.saya.SayaPower.visible(false)
+        }
         super.onStop()
     }
 

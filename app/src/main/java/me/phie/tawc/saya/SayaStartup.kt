@@ -62,6 +62,7 @@ internal object SayaStartup {
      */
     fun openChrome(context: Context, url: String?, done: (Boolean) -> Unit = {}) {
         val app = context.applicationContext
+        SayaPower.wake()
         if (SayaBridge.connected) {
             if (url != null) SayaBridge.send("tabs.create", JSONObject().put("url", url))
             // Chrome's window is a compositor task keyed tawc://activity/<id>

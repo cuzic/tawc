@@ -15,6 +15,8 @@ internal object AudioPorts {
     private const val TAG = "tawc"
     const val RATE = 48000
     const val OUT_FRAME = 4
+    /** Open tracks: the bridge opens one while sound comes and closes it when silent ([saya.SayaPower]). */
+    val playing = java.util.concurrent.atomic.AtomicInteger()
 
     /**
      * A buffer of 100 ms or more makes Android take its deep buffer path,
@@ -45,6 +47,7 @@ internal object AudioPorts {
             )
             .setBufferSizeInBytes(maxOf(min, RATE * OUT_FRAME * bufferMs / 1000))
             .build()
+            .also { playing.incrementAndGet() }
     } catch (t: Throwable) {
         Log.w(TAG, "audio out: AudioTrack failed", t)
         null
@@ -56,5 +59,6 @@ internal object AudioPorts {
             t.flush()
         }
         t.release()
+        playing.decrementAndGet()
     }
 }
