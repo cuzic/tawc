@@ -241,6 +241,24 @@
             android:excludeFromRecents="true"
             android:taskAffinity="" />
 
+        <!-- Saya: http(s) links from other apps open in Chrome. No host in the filter, which is
+             what makes Saya eligible as Android's default browser. -->
+        <activity
+            android:name=".saya.SayaOpenLinkActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Tawc.DialogHost"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".install.InstallationService"
             android:exported="false"
