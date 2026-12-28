@@ -7,12 +7,14 @@ import android.net.Uri
 import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import me.phie.tawc.BuildConfig
 import me.phie.tawc.install.InstallationStore
+import me.phie.tawc.notify.MediaPlayers
 import me.phie.tawc.notify.NotificationServer
 import me.phie.tawc.notify.ScreenSaver
 import me.phie.tawc.notify.DBusConnection
@@ -61,6 +63,7 @@ internal object SayaPortal {
     fun init(context: Context) {
         app = context.applicationContext
         SayaNotifications.init(app)
+        SayaMedia.init(app)
         // Chrome asks for the portal once, when it starts: be on the bus the moment saya-chrome starts it
         val tmp = File(rootfs(), "tmp")
         watcher = object : FileObserver(tmp, CREATE) {
@@ -108,13 +111,15 @@ internal object SayaPortal {
         // The server takes the connection's calls and passes it what isn't a notification.
         // Chrome asks the screen saver to wait while a video plays
         val saver = ScreenSaver(c) { SayaDevice.setInhibited(it.isNotEmpty()) }
+        // what Chrome plays (MPRIS) as an Android media player
+        val media = MediaPlayers(c, SayaMedia, SystemClock::elapsedRealtime)
         val notes = NotificationServer(c, SayaNotifications, BuildConfig.VERSION_NAME,
-            other = { handle(c, it) || saver.handle(it) }, clientGone = { saver.senderGone(it) })
+            other = { handle(c, it) || saver.handle(it) }, clientGone = { saver.senderGone(it) }, signals = media::onSignal)
         val notifying = runCatching { notes.register() }.getOrDefault(false)
         if (!notifying) Log.w(TAG, "portal: another notification server runs")
         if (!runCatching { saver.register() }.getOrDefault(false)) Log.w(TAG, "portal: another screen saver runs")
         // the bus ends with Chrome, before any client-gone signal
-        c.onClosed = { saver.close() }
+        c.onClosed = { saver.close(); media.close() }
         // DO_NOT_QUEUE; 1 primary owner, 4 already owner
         val r = c.call(DBusConnection.BUS, DBusConnection.BUS_PATH, DBusConnection.BUS, "RequestName", "su", listOf(NAME, 4L))[0]
         if (r != 1L && r != 4L) {
@@ -125,6 +130,7 @@ internal object SayaPortal {
         conn?.close()
         conn = c
         if (notifying) SayaNotifications.server = notes
+        media.start()
         Log.i(TAG, "portal: serving FileChooser and Notifications")
     }
 
