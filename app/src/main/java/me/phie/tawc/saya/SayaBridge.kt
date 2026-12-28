@@ -84,6 +84,7 @@ object SayaBridge {
     private fun handle(conn: LocalSocket) {
         val stream = conn.outputStream
         out = stream // the newest bridge-host wins; Chrome restarts it on reconnect
+        SayaPortal.connect() // in case the portal missed the bus coming up
         try {
             val input = DataInputStream(conn.inputStream)
             while (true) {

@@ -112,6 +112,12 @@
             android:exported="false" />
 
         <activity
+            android:name=".saya.SayaPickActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
             android:name=".install.InstallActivity"
             android:exported="false"
             android:label="@string/title_install_distro" />

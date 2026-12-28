@@ -57,6 +57,7 @@ class TawcApplication : Application() {
                 val appPaths = AppPaths.from(this)
                 appPaths.shareDir.mkdirs()
                 me.phie.tawc.saya.SayaBridge.start(appPaths.shareDir)
+                me.phie.tawc.saya.SayaPortal.init(this)
                 // Unlink the single shared ando socket older versions
                 // bound here (before ando went per-distro).
                 appPaths.legacyAndoSocket.delete()
