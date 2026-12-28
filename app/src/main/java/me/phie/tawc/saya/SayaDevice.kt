@@ -14,6 +14,7 @@ import kotlin.math.roundToInt
  */
 object SayaDevice {
     fun handle(op: String, args: JSONObject, activity: Activity?): Any {
+        if (op == "geo.unwatch") return SayaLocation.unwatch().let { true }
         if (op == "share.send") return share(activity ?: throw IllegalStateException("no Saya window"), args)
         if (op == "display.keepOn") {
             return keepOn(activity ?: throw IllegalStateException("no Saya window"), args.opt("value") as? Boolean)
@@ -22,7 +23,7 @@ object SayaDevice {
         return when (op) {
             "display.brightness" -> brightness(activity ?: throw IllegalStateException("no Saya window"), value)
             "audio.volume" -> volume(activity ?: throw IllegalStateException("no Saya window"), value)
-            "geo.get" -> throw IllegalStateException("no Saya window") // with one, SayaBridge answers it
+            "geo.get", "geo.watch" -> throw IllegalStateException("no Saya window") // with one, SayaBridge answers it
             else -> throw IllegalArgumentException("unknown op: $op")
         }
     }

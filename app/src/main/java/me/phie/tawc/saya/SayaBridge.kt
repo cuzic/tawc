@@ -102,6 +102,7 @@ object SayaBridge {
             if (out === stream) {
                 out = null
                 setPageFullscreen(false)
+                main.post { SayaLocation.unwatch() }
             }
             conn.close()
         }
@@ -148,7 +149,8 @@ object SayaBridge {
         val res = JSONObject().put("call", m.getInt("call"))
         // answered later, when Android has a position
         val activity = window?.get()
-        if (m.optString("op") == "geo.get" && activity != null) return SayaLocation.get(activity, m.optJSONObject("args") ?: JSONObject()) { r ->
+        val geo = when (m.optString("op")) { "geo.get" -> SayaLocation::get; "geo.watch" -> SayaLocation::watch; else -> null }
+        if (geo != null && activity != null) return geo(activity, m.optJSONObject("args") ?: JSONObject()) { r ->
             r.fold({ res.put("ok", true).put("result", it) }, { res.put("ok", false).put("error", it.message) })
             write(res)
         }
