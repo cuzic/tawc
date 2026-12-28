@@ -483,8 +483,22 @@ class TawcInputConnection(private val targetView: View) : BaseInputConnection(ta
         return false
     }
 
+    /**
+     * The Editable mirror as extracted text. BaseInputConnection answers null, and
+     * SwiftKey then drops every key ("could not obtain extracted text").
+     * shortcut: GET_EXTRACTED_TEXT_MONITOR is not honoured (no updateExtractedText pushes);
+     * add them if an IME needs live extracted-text updates.
+     */
     override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
-        return super.getExtractedText(request, flags)
+        val ed = editable ?: return null
+        return ExtractedText().apply {
+            text = ed.toString()
+            startOffset = 0
+            partialStartOffset = -1
+            partialEndOffset = -1
+            selectionStart = Selection.getSelectionStart(ed)
+            selectionEnd = Selection.getSelectionEnd(ed)
+        }
     }
 
     /**
