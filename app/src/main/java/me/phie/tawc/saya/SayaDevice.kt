@@ -22,6 +22,7 @@ object SayaDevice {
         return when (op) {
             "display.brightness" -> brightness(activity ?: throw IllegalStateException("no Saya window"), value)
             "audio.volume" -> volume(activity ?: throw IllegalStateException("no Saya window"), value)
+            "geo.get" -> throw IllegalStateException("no Saya window") // with one, SayaBridge answers it
             else -> throw IllegalArgumentException("unknown op: $op")
         }
     }

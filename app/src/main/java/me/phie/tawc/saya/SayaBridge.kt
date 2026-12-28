@@ -146,8 +146,14 @@ object SayaBridge {
     /** An extension's request through the bridge (`callApp`): `{call, op, args}` → `{call, ok, result | error}`. */
     private fun answer(m: JSONObject) {
         val res = JSONObject().put("call", m.getInt("call"))
+        // answered later, when Android has a position
+        val activity = window?.get()
+        if (m.optString("op") == "geo.get" && activity != null) return SayaLocation.get(activity, m.optJSONObject("args") ?: JSONObject()) { r ->
+            r.fold({ res.put("ok", true).put("result", it) }, { res.put("ok", false).put("error", it.message) })
+            write(res)
+        }
         try {
-            val result = SayaDevice.handle(m.optString("op"), m.optJSONObject("args") ?: JSONObject(), window?.get())
+            val result = SayaDevice.handle(m.optString("op"), m.optJSONObject("args") ?: JSONObject(), activity)
             res.put("ok", true).put("result", result)
         } catch (e: Exception) {
             res.put("ok", false).put("error", e.message ?: e.toString())
