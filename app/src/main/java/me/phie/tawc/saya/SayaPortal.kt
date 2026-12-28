@@ -24,12 +24,15 @@ import java.util.concurrent.Executors
  * guest /tmp/saya-bus before Chrome). Chrome's `<input type=file>` calls OpenFile; Android's
  * picker ([SayaPickActivity]) chooses, and the files are copied into the rootfs's /tmp/saya-picked
  * (works for any document provider, folders connected or not) and handed back as file:// URIs.
- * Folders and SaveFile answer "cancelled" for now.
+ * SaveFile creates the document with Android's "save as", hands Chrome a path in /tmp/saya-saved,
+ * and copies the file into the document each time Chrome finishes writing it there.
+ * Folders answer "cancelled" for now.
  */
 internal object SayaPortal {
     private const val TAG = "saya"
     private const val SOCKET = "tmp/saya-bus"
     private const val PICKED = "tmp/saya-picked"
+    private const val SAVED = "tmp/saya-saved"
     private const val NAME = "org.freedesktop.portal.Desktop"
     private const val PATH = "/org/freedesktop/portal/desktop"
     private const val IFACE = "org.freedesktop.portal.FileChooser"
@@ -48,6 +51,7 @@ internal object SayaPortal {
 
     // held: a collected FileObserver stops watching
     private var watcher: FileObserver? = null
+    private val saving = java.util.concurrent.ConcurrentHashMap<File, FileObserver>()
 
     fun init(context: Context) {
         app = context.applicationContext
@@ -113,8 +117,7 @@ internal object SayaPortal {
             when {
                 msg.path == PATH && msg.iface == PROPERTIES -> properties(c, msg)
                 msg.path == PATH && (msg.iface == IFACE || msg.iface == null) && msg.member == "OpenFile" -> openFile(c, msg)
-                msg.path == PATH && (msg.iface == IFACE || msg.iface == null) && msg.member == "SaveFile" ->
-                    request(c, msg).invoke(CANCELLED, emptyList())
+                msg.path == PATH && (msg.iface == IFACE || msg.iface == null) && msg.member == "SaveFile" -> saveFile(c, msg)
                 // Close of a request: Android's picker can't be taken down from here; its answer still comes
                 msg.iface == REQUEST && msg.member == "Close" -> c.reply(msg)
                 else -> c.error(msg, ERR_UNKNOWN, "no method ${msg.iface}.${msg.member}")
@@ -169,6 +172,66 @@ internal object SayaPortal {
         }
     }
 
+    private fun saveFile(c: DBusConnection, msg: DBusMessage) {
+        val options = msg.body[2] as Map<*, *>
+        val respond = request(c, msg)
+        val suggested = safeName((options["current_name"] as? Variant)?.value as? String) ?: "file"
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(suggested.substringAfterLast('.', "").lowercase())
+        SayaPickActivity.pick(app, false, listOfNotNull(mime), create = suggested) { uris ->
+            val uri = uris.firstOrNull() ?: return@pick respond(CANCELLED, emptyList())
+            executor.execute {
+                runCatching { saveTarget(uri, suggested) }
+                    .onSuccess { respond(0L, listOf(it)) }
+                    .onFailure {
+                        Log.w(TAG, "portal: preparing the save failed", it)
+                        respond(FAILED, emptyList())
+                    }
+            }
+        }
+    }
+
+    /** A fresh guest path for Chrome to write; whenever a file lands there under that name, it goes into [uri]. */
+    private fun saveTarget(uri: Uri, suggested: String): String {
+        val base = File(rootfs(), SAVED)
+        sweep(base)
+        val dir = File(base, UUID.randomUUID().toString().take(8)).apply { mkdirs() }
+        // the name chosen in the picker, so Chrome shows what Android saved
+        val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) safeName(it.getString(0)) else null
+        } ?: suggested
+        val file = File(dir, name)
+        // Chrome writes a .crdownload and renames it (MOVED_TO), or writes the name itself (CLOSE_WRITE)
+        saving[dir] = object : FileObserver(dir, CLOSE_WRITE or MOVED_TO) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path == name) executor.execute { deliver(file, uri) }
+            }
+        }.apply { startWatching() }
+        return "file:///$SAVED/${dir.name}/${Uri.encode(name)}"
+    }
+
+    private fun deliver(file: File, uri: Uri) {
+        runCatching {
+            (app.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("no stream for $uri")).use { out ->
+                file.inputStream().use { it.copyTo(out) }
+            }
+        }.onSuccess { toast("${file.name} を保存しました") }
+            .onFailure {
+                Log.w(TAG, "portal: saving into $uri failed", it)
+                toast("${file.name} を保存できませんでした")
+            }
+    }
+
+    /** Drops the day-old dirs (and their watchers) under [base]. */
+    private fun sweep(base: File) {
+        val old = System.currentTimeMillis() - KEEP_MS
+        base.listFiles()?.filter { it.lastModified() < old }?.forEach {
+            saving.remove(it)?.stopWatching()
+            it.deleteRecursively()
+        }
+    }
+
+    private fun safeName(name: String?) = name?.replace('/', '_')?.takeIf { it.isNotBlank() && it != "." && it != ".." }
+
     /** MIME types for Android's picker from the chosen (else every) filter; any glob it can't map means all. */
     private fun mimeTypes(options: Map<*, *>): List<String> {
         val current = (options["current_filter"] as? Variant)?.value as? List<*>
@@ -188,9 +251,8 @@ internal object SayaPortal {
 
     private fun copy(uris: List<Uri>): List<String> {
         val base = File(rootfs(), PICKED)
-        val old = System.currentTimeMillis() - KEEP_MS
         // a picked file is read when the page sends it, maybe much later: keep a day's
-        base.listFiles()?.filter { it.lastModified() < old }?.forEach { it.deleteRecursively() }
+        sweep(base)
         val dir = File(base, UUID.randomUUID().toString().take(8)).apply { mkdirs() }
         val cr = app.contentResolver
         val info = uris.map { uri ->
@@ -200,7 +262,7 @@ internal object SayaPortal {
         }
         if (info.sumOf { it.second } > BIG) toast("ファイルを Linux 側に写しています…")
         return uris.mapIndexed { i, uri ->
-            var name = info[i].first?.replace('/', '_')?.takeIf { it.isNotBlank() && it != "." && it != ".." } ?: "file"
+            var name = safeName(info[i].first) ?: "file"
             if (File(dir, name).exists()) name = "${i + 1}-$name"
             val dest = File(dir, name)
             (cr.openInputStream(uri) ?: throw java.io.IOException("no stream for $uri")).use { input ->

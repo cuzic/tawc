@@ -10,17 +10,19 @@ import android.os.Looper
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Shows Android's file picker for [SayaPortal] and hands back what was chosen (empty: cancelled). Invisible itself. */
+/** Shows Android's file picker (or, with a name, its "save as") for [SayaPortal] and hands back what was chosen (empty: cancelled). Invisible itself. */
 class SayaPickActivity : Activity() {
     companion object {
         private const val EXTRA_ID = "id"
         private const val EXTRA_MULTIPLE = "multiple"
         private const val EXTRA_MIMES = "mimes"
+        private const val EXTRA_CREATE = "create"
         private val waiting = ConcurrentHashMap<Int, (List<Uri>) -> Unit>()
         private val ids = AtomicInteger()
 
         /** [done] runs once, on the main thread. */
-        fun pick(context: Context, multiple: Boolean, mimes: List<String>, done: (List<Uri>) -> Unit) {
+        /** [create]: a name to save under (ACTION_CREATE_DOCUMENT) instead of opening. */
+        fun pick(context: Context, multiple: Boolean, mimes: List<String>, create: String? = null, done: (List<Uri>) -> Unit) {
             val id = ids.incrementAndGet()
             waiting[id] = done
             Handler(Looper.getMainLooper()).post {
@@ -28,6 +30,7 @@ class SayaPickActivity : Activity() {
                 val from: Context = SayaBridge.window?.get()?.takeUnless { it.isFinishing } ?: context
                 val intent = Intent(from, SayaPickActivity::class.java)
                     .putExtra(EXTRA_ID, id).putExtra(EXTRA_MULTIPLE, multiple).putExtra(EXTRA_MIMES, mimes.toTypedArray())
+                    .putExtra(EXTRA_CREATE, create)
                 if (from !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 runCatching { from.startActivity(intent) }.onFailure { waiting.remove(id)?.invoke(emptyList()) }
             }
@@ -41,11 +44,17 @@ class SayaPickActivity : Activity() {
         id = intent.getIntExtra(EXTRA_ID, 0)
         if (savedInstanceState != null) return // recreated: the picker's result still comes
         val mimes = intent.getStringArrayExtra(EXTRA_MIMES).orEmpty()
-        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(mimes.singleOrNull() ?: "*/*")
-            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, intent.getBooleanExtra(EXTRA_MULTIPLE, false))
-        if (mimes.size > 1) pick.putExtra(Intent.EXTRA_MIME_TYPES, mimes)
+        val create = intent.getStringExtra(EXTRA_CREATE)
+        val pick = if (create != null) {
+            Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mimes.singleOrNull() ?: "application/octet-stream").putExtra(Intent.EXTRA_TITLE, create)
+        } else {
+            Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(mimes.singleOrNull() ?: "*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, intent.getBooleanExtra(EXTRA_MULTIPLE, false))
+                .also { if (mimes.size > 1) it.putExtra(Intent.EXTRA_MIME_TYPES, mimes) }
+        }
         runCatching { startActivityForResult(pick, 1) }.onFailure { finish() }
     }
 
