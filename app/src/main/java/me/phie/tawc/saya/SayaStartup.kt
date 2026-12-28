@@ -20,6 +20,7 @@ internal object SayaStartup {
         "launcher" to "Saya の画面",
         "chrome" to "Chrome",
         "netflix" to "Chrome で Netflix",
+        "terminal" to "ターミナル",
     )
 
     private fun prefs(context: Context) = context.getSharedPreferences("saya", Context.MODE_PRIVATE)
@@ -41,9 +42,18 @@ internal object SayaStartup {
     /** From the launcher's first start. A running Chrome keeps its window: this is only for a cold start. */
     fun maybeStart(activity: Activity) {
         val choice = current(activity)
-        if (choice == "launcher" || SayaBridge.connected) return
+        if (choice == "launcher") return
         Log.i("saya", "startup: $choice")
+        if (choice == "terminal") return openTerminal(activity)
+        if (SayaBridge.connected) return
         openChrome(activity.applicationContext, if (choice == "netflix") "https://www.netflix.com/" else null)
+    }
+
+    /** A new shell tab in the Saya Linux (the launcher's built-in terminal entry). */
+    fun openTerminal(context: Context) {
+        val app = context.applicationContext
+        val inst = InstallationStore(app).load(SayaWelcomeActivity.INSTALL_ID) ?: return
+        EntryLauncher.launch(app, inst, LauncherEntry.builtin(app, LauncherEntry.Builtin.TERM))
     }
 
     /**
