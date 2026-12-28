@@ -9,6 +9,8 @@ import kotlinx.coroutines.withContext
 import me.phie.tawc.R
 import me.phie.tawc.install.Installation
 import me.phie.tawc.install.InstallationStore
+import me.phie.tawc.saya.SayaShortcut
+import me.phie.tawc.saya.SayaStartup
 
 /**
  * Invisible trampoline behind every pinned home-screen shortcut
@@ -29,6 +31,14 @@ class ShortcutLaunchActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Saya: a page's shortcut (SayaShortcut). Shortcut extras are untrusted: web URLs only
+        intent?.getStringExtra(EXTRA_URL)?.let { url ->
+            if (!SayaShortcut.isWebUrl(url)) return finish()
+            SayaStartup.openChrome(this, url) { ok ->
+                if (ok) finish() else fail(url, "Chrome の準備がまだです。Saya を開いて準備してください。")
+            }
+            return
+        }
         val installId = intent?.getStringExtra(EXTRA_INSTALL_ID) ?: ""
         val desktopId = intent?.getStringExtra(EXTRA_DESKTOP_ID) ?: ""
         val label = intent?.getStringExtra(EXTRA_LABEL).takeUnless { it.isNullOrEmpty() } ?: desktopId
@@ -78,5 +88,6 @@ class ShortcutLaunchActivity : AppCompatActivity() {
         const val EXTRA_INSTALL_ID = "installId"
         const val EXTRA_DESKTOP_ID = "desktopId"
         const val EXTRA_LABEL = "label"
+        const val EXTRA_URL = "url"
     }
 }

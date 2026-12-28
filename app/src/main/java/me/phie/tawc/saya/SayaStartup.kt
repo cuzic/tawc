@@ -1,9 +1,13 @@
 package me.phie.tawc.saya
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import org.json.JSONObject
 import me.phie.tawc.install.InstallationStore
 import me.phie.tawc.launcher.EntryLauncher
 import me.phie.tawc.launcher.LauncherEntry
@@ -38,15 +42,36 @@ internal object SayaStartup {
     fun maybeStart(activity: Activity) {
         val choice = current(activity)
         if (choice == "launcher" || SayaBridge.connected) return
-        val app = activity.applicationContext
-        thread(name = "saya-startup") {
-            val inst = InstallationStore(app).load(SayaWelcomeActivity.INSTALL_ID) ?: return@thread
+        Log.i("saya", "startup: $choice")
+        openChrome(activity.applicationContext, if (choice == "netflix") "https://www.netflix.com/" else null)
+    }
+
+    /**
+     * Show Chrome, on [url] if given: a new tab in the running Chrome (brought to the front), else a
+     * fresh Chrome. False when Chrome is not set up yet. Call on the main thread.
+     */
+    fun openChrome(context: Context, url: String?, done: (Boolean) -> Unit = {}) {
+        val app = context.applicationContext
+        if (SayaBridge.connected) {
+            if (url != null) SayaBridge.send("tabs.create", JSONObject().put("url", url))
+            // Chrome's window is a compositor task keyed tawc://activity/<id>
+            app.getSystemService(ActivityManager::class.java).appTasks
+                .firstOrNull { runCatching { it.taskInfo.baseIntent.data?.scheme == "tawc" }.getOrDefault(false) }
+                ?.moveToFront()
+            done(true)
+            return
+        }
+        val main = Handler(Looper.getMainLooper())
+        thread(name = "saya-chrome") {
+            val inst = InstallationStore(app).load(SayaWelcomeActivity.INSTALL_ID)
             // setup.sh points this entry at /opt/saya/saya-chrome; not there until Chrome is set up
-            val chrome = LauncherEntry.find(app, inst, "google-chrome") ?: return@thread
-            val entry = if (choice == "netflix") chrome.copy(exec = chrome.exec + " https://www.netflix.com/") else chrome
-            activity.runOnUiThread {
-                Log.i("saya", "startup: $choice")
+            val chrome = inst?.let { LauncherEntry.find(app, it, "google-chrome") }
+            main.post {
+                if (inst == null || chrome == null) return@post done(false)
+                // Exec runs in a shell: the URL goes in single quotes
+                val entry = if (url == null) chrome else chrome.copy(exec = chrome.exec + " '" + url.replace("'", "'\\''") + "'")
                 EntryLauncher.launch(app, inst, entry)
+                done(true)
             }
         }
     }

@@ -77,11 +77,13 @@ class SayaBar(context: Context) : LinearLayout(context) {
             val items = (0 until tabs.length()).map { tabs.getJSONObject(it) }
             val labels = items.map { t ->
                 (if (t.optBoolean("active")) "● " else "") + t.optString("title").ifBlank { t.optString("url") }
-            } + "＋ 新しいタブ" + "お気に入り…" + "ログイン情報を入れる…" + "拡張…" + "起動時に開くもの…"
+            } + "＋ 新しいタブ" + "お気に入り…" + "ログイン情報を入れる…" + "拡張…" + "起動時に開くもの…" + "ホーム画面に追加…"
             val dialog = AlertDialog.Builder(context)
                 .setTitle("タブ（長押しで閉じる）")
                 .setItems(labels.toTypedArray()) { _, which ->
-                    if (which == items.size + 4) {
+                    if (which == items.size + 5) {
+                        SayaShortcut.pinCurrentPage(context)
+                    } else if (which == items.size + 4) {
                         SayaStartup.choose(context)
                     } else if (which == items.size + 3) {
                         showExtensions()
