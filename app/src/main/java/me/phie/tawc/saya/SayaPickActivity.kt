@@ -23,6 +23,7 @@ class SayaPickActivity : Activity() {
         private const val EXTRA_PERMS = "perms"
         private const val EXTRA_SHARE = "share"
         private const val EXTRA_TITLE = "title"
+        private const val EXTRA_PRINT = "print"
         private val waiting = ConcurrentHashMap<Int, (List<Uri>) -> Unit>()
         private val ids = AtomicInteger()
 
@@ -37,6 +38,9 @@ class SayaPickActivity : Activity() {
         /** Shows Android's share sheet for [send]; [done] runs once, on the main thread: true when an app was chosen, false when the sheet was closed. */
         fun share(context: Context, send: Intent, title: String?, done: (Boolean) -> Unit) =
             start(context, { done(it.isNotEmpty()) }) { it.putExtra(EXTRA_SHARE, send).putExtra(EXTRA_TITLE, title) }
+
+        /** Shows Android's print dialog for [pdf]; [done] runs once, on the main thread, when it is over. */
+        fun print(context: Context, pdf: java.io.File, done: () -> Unit) = start(context, { done() }) { it.putExtra(EXTRA_PRINT, pdf.path) }
 
         private fun start(context: Context, done: (List<Uri>) -> Unit, extras: (Intent) -> Intent) {
             val id = ids.incrementAndGet()
@@ -59,6 +63,7 @@ class SayaPickActivity : Activity() {
         id = intent.getIntExtra(EXTRA_ID, 0)
         if (savedInstanceState != null) return // recreated: the picker's result still comes
         intent.getStringArrayExtra(EXTRA_PERMS)?.let { return requestPermissions(it, 2) }
+        intent.getStringExtra(EXTRA_PRINT)?.let { return SayaPrint.print(this, java.io.File(it)) { finish() } }
         @Suppress("DEPRECATION") intent.getParcelableExtra<Intent>(EXTRA_SHARE)?.let { return share(it) }
         val mimes = intent.getStringArrayExtra(EXTRA_MIMES).orEmpty()
         val create = intent.getStringExtra(EXTRA_CREATE)

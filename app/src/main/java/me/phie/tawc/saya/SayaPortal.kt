@@ -74,9 +74,11 @@ internal object SayaPortal {
                 if (path != SOCKET.substringAfter('/')) return
                 connect(fresh = true)
                 SayaOpen.watch(app)
+                SayaPrint.watch(app)
             }
         }.apply { startWatching() }
         SayaOpen.watch(app)
+        SayaPrint.watch(app)
         // a mark from an earlier app process: Chrome must wait for this one's names
         File(rootfs(), "$SOCKET.ready").delete()
         connect()
