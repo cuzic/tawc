@@ -69,6 +69,7 @@ internal object SayaPortal {
         SayaNotifications.init(app)
         SayaMedia.init(app)
         SayaDesktop.init(app)
+        SayaBluetooth.init(app)
         // Chrome finds Chromecasts by mDNS; many Wi-Fi chips drop multicast unless an app holds this.
         // Process-long: Chrome lives as long as this process. Released when the process dies.
         multicast = app.getSystemService(android.net.wifi.WifiManager::class.java)
@@ -130,12 +131,12 @@ internal object SayaPortal {
         // what Chrome plays (MPRIS) as an Android media player
         val media = MediaPlayers(c, SayaMedia, SystemClock::elapsedRealtime)
         val notes = NotificationServer(c, SayaNotifications, BuildConfig.VERSION_NAME,
-            other = { handle(c, it) || saver.handle(it) || secrets.handle(c, it) || SayaDesktop.handle(c, it) }, clientGone = { saver.senderGone(it) }, signals = media::onSignal)
+            other = { SayaBluetooth.handle(c, it) || handle(c, it) || saver.handle(it) || secrets.handle(c, it) || SayaDesktop.handle(c, it) }, clientGone = { saver.senderGone(it) }, signals = media::onSignal)
         val notifying = runCatching { notes.register() }.getOrDefault(false)
         if (!notifying) Log.w(TAG, "portal: another notification server runs")
         if (!runCatching { saver.register() }.getOrDefault(false)) Log.w(TAG, "portal: another screen saver runs")
         // the bus ends with Chrome, before any client-gone signal
-        c.onClosed = { saver.close(); media.close(); File(rootfs(), "$SOCKET.ready").delete() }
+        c.onClosed = { saver.close(); media.close(); SayaBluetooth.detach(c); File(rootfs(), "$SOCKET.ready").delete() }
         // before the portal's name, which saya-chrome waits for: Chrome looks for it once, at start,
         // and without it takes what it encrypted with the stored key as lost
         val sr = runCatching { c.call(DBusConnection.BUS, DBusConnection.BUS_PATH, DBusConnection.BUS, "RequestName", "su", listOf(SayaSecrets.NAME, 4L))[0] }
@@ -152,6 +153,7 @@ internal object SayaPortal {
         if (notifying) SayaNotifications.server = notes
         media.start()
         SayaDesktop.attach(c)
+        SayaBluetooth.attach(c)
         // saya-chrome starts Chrome once this is there (its names are all owned)
         runCatching { File(rootfs(), "$SOCKET.ready").createNewFile() }
         Log.i(TAG, "portal: serving FileChooser and Notifications")
