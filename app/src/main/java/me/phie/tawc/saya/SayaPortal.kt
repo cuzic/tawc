@@ -60,6 +60,8 @@ internal object SayaPortal {
 
     // held: a collected FileObserver stops watching
     private var watcher: FileObserver? = null
+    // held: a collected MulticastLock releases itself
+    private var multicast: android.net.wifi.WifiManager.MulticastLock? = null
     private val saving = java.util.concurrent.ConcurrentHashMap<File, FileObserver>()
 
     fun init(context: Context) {
@@ -67,6 +69,10 @@ internal object SayaPortal {
         SayaNotifications.init(app)
         SayaMedia.init(app)
         SayaDesktop.init(app)
+        // Chrome finds Chromecasts by mDNS; many Wi-Fi chips drop multicast unless an app holds this.
+        // Process-long: Chrome lives as long as this process. Released when the process dies.
+        multicast = app.getSystemService(android.net.wifi.WifiManager::class.java)
+            ?.createMulticastLock("saya-cast")?.apply { setReferenceCounted(false); acquire() }
         // Chrome asks for the portal once, when it starts: be on the bus the moment saya-chrome starts it
         val tmp = File(rootfs(), "tmp")
         watcher = object : FileObserver(tmp, CREATE) {

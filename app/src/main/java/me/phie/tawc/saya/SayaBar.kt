@@ -77,11 +77,15 @@ class SayaBar(context: Context) : LinearLayout(context) {
             val items = (0 until tabs.length()).map { tabs.getJSONObject(it) }
             val labels = items.map { t ->
                 (if (t.optBoolean("active")) "● " else "") + t.optString("title").ifBlank { t.optString("url") }
-            } + "＋ 新しいタブ" + "お気に入り…" + "ログイン情報を入れる…" + "拡張…" + "起動時に開くもの…" + "ホーム画面に追加…" + "ターミナル" + "Android のフォルダ…" + "ダウンロード" + "アプリで開く" + "Chrome にログイン（パスキー）"
+            } + "＋ 新しいタブ" + "お気に入り…" + "ログイン情報を入れる…" + "拡張…" + "起動時に開くもの…" + "ホーム画面に追加…" + "ターミナル" + "Android のフォルダ…" + "ダウンロード" + "アプリで開く" + "Chrome にログイン（パスキー）" + "画面をキャスト（Android）…"
             val dialog = AlertDialog.Builder(context)
                 .setTitle("タブ（長押しで閉じる）")
                 .setItems(labels.toTypedArray()) { _, which ->
-                    if (which == items.size + 10) {
+                    if (which == items.size + 11) {
+                        // Chrome casts from a site's Cast button only: kiosk has no "Cast…" menu, so mirroring goes through Android
+                        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_CAST_SETTINGS)) }
+                            .onFailure { android.widget.Toast.makeText(context, "この端末にはキャストの設定がありません", android.widget.Toast.LENGTH_SHORT).show() }
+                    } else if (which == items.size + 10) {
                         // passkeys come from Google Password Manager once Chrome is signed in with password sync on
                         SayaBridge.send("tabs.create", JSONObject().put("url", "chrome://settings/people"))
                     } else if (which == items.size + 9) {
