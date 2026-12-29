@@ -20,12 +20,13 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Collections
 import kotlin.concurrent.thread
+import me.phie.tawc.saya.SayaCamera
 import me.phie.tawc.saya.SayaMic
 
 /**
  * The app's end of tawc-audio (audiobridge/, notes/audio.md): a socket
- * in the shared folder with one connection for the speaker and one for
- * the microphone, a thread each. Both sleep in a read while there is
+ * in the shared folder with one connection for the speaker, one for
+ * the microphone and one for the cameras, a thread each. Both sleep in a read while there is
  * nothing to do. Messages: audiobridge/protocol.h.
  */
 internal class AudioLink(private val context: Context, private val file: File) {
@@ -92,6 +93,16 @@ internal class AudioLink(private val context: Context, private val file: File) {
                 continue
             }
             c.timeoutMs = 0
+            if (c.c == CAMERAS) {
+                start("saya-camera-link") {
+                    try {
+                        SayaCamera(context, s).serve()
+                    } finally {
+                        close(s)
+                    }
+                }
+                continue
+            }
             val speaker = c.c == 0
             start(if (speaker) "tawc-audio-out" else "tawc-audio-in") {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -365,6 +376,8 @@ internal class AudioLink(private val context: Context, private val file: File) {
         const val RECORD = 5
         const val END = 6
         const val CAPTURED = 7
+        /** HELLO's c for the cameras' connection, served by [SayaCamera]. */
+        const val CAMERAS = 2
 
         const val TIMEOUT = -1
         const val HELLO_MS = 2000

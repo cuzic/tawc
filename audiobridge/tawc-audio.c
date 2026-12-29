@@ -11,6 +11,8 @@
  * never stops a Linux program; the difference to Android's clocks is
  * evened out here (control.h, stretch.h).
  *
+ * The cameras come along (camera.h).
+ *
  * When it can't go on it ends the daemon. The status file then has the
  * exit code for tawc-audio.sh: 5 the app is gone, 1 anything else, no
  * file if the devices were never there.
@@ -68,6 +70,8 @@
 /* The daemon's own stdout may be buffered. */
 #define say(...) dprintf(STDOUT_FILENO, "tawc-audio: " __VA_ARGS__)
 
+#include "camera.h"
+
 struct node {
     struct bridge *bridge;
     struct pw_stream *stream;
@@ -88,6 +92,7 @@ struct bridge {
     struct pw_registry *registry;
     struct pw_metadata *settings;
     struct node play, record;
+    struct cameras cameras;
     bool ready, ending;
 
     /* Main thread writes, audio thread reads. */
@@ -493,6 +498,7 @@ static void destroy(struct bridge *b) {
     if (b->core) pw_core_disconnect(b->core); /* and on_core_destroy */
     if (b->play.sock >= 0) close(b->play.sock);
     if (b->record.sock >= 0) close(b->record.sock);
+    camera_stop(&b->cameras);
     free(b);
 }
 
@@ -537,6 +543,7 @@ static int start(struct bridge *b, struct pw_context *context, const char *socke
         say("no devices: %s\n", strerror(errno));
         return -EIO;
     }
+    camera_start(&b->cameras, b->loop, b->core, connect_app(socket, 2));
     b->registry = pw_core_get_registry(b->core, PW_VERSION_REGISTRY, 0);
     if (b->registry) pw_registry_add_listener(b->registry, &b->registry_listener, &registry_events, b);
     b->sources[0] = pw_loop_add_io(b->loop, b->play.sock, SPA_IO_IN | SPA_IO_HUP | SPA_IO_ERR, false, on_socket, b);
@@ -570,6 +577,7 @@ SPA_EXPORT int pipewire__module_init(struct pw_impl_module *module, const char *
         strncpy(b->status, status, sizeof b->status - 1);
         b->play = (struct node){.bridge = b, .direction = PW_DIRECTION_INPUT, .sock = -1, .delay_ns = PLAY_DELAY_NS};
         b->record = (struct node){.bridge = b, .direction = PW_DIRECTION_OUTPUT, .sock = -1, .delay_ns = RECORD_DELAY_NS};
+        b->cameras.sock = -1;
         /* writev has no flag for it, and the app may go at any time. */
         signal(SIGPIPE, SIG_IGN);
         res = start(b, context, socket);

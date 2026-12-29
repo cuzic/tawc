@@ -16,7 +16,7 @@
 #define AUDIO_MAX_FRAMES 2048
 
 enum audio_op {
-    AUDIO_HELLO = 1, /* tawc-audio: a magic, b version, c 0 output or 1 microphone */
+    AUDIO_HELLO = 1, /* tawc-audio: a magic, b version, c 0 output, 1 microphone or 2 cameras */
 
     /* Output. tawc-audio: */
     AUDIO_PLAY = 2,   /* PCM follows; a time, b margin in frames, c 1 all zeros */
@@ -29,7 +29,21 @@ enum audio_op {
     AUDIO_END = 6,    /* none does any more */
     /* The app: */
     AUDIO_CAPTURED = 7, /* PCM follows; a number of the recording, b time the last frame was recorded */
+
+    /* Cameras (camera.h). tawc-audio: */
+    AUDIO_CAMERA_OPEN = 8,  /* a program watches camera a (CAMERA_FRONT, CAMERA_BACK) */
+    AUDIO_CAMERA_CLOSE = 9, /* none does any more */
+    /* The app, a frame in packets of at most CAMERA_PART bytes: */
+    AUDIO_CAMERA_FRAME = 10, /* NV12 follows; a camera | quarter turns clockwise << 8, b offset in the frame */
 };
+#define CAMERA_FRONT 0
+#define CAMERA_BACK 1
+#define CAMERA_WIDTH 640
+#define CAMERA_HEIGHT 480
+#define CAMERA_FPS 30
+#define CAMERA_FRAME_SIZE (CAMERA_WIDTH * CAMERA_HEIGHT * 3 / 2)
+#define CAMERA_PART 61440
+
 /* Times are CLOCK_MONOTONIC in us, the low 32 bits. */
 
 struct audio_msg {

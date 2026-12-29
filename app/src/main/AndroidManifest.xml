@@ -20,6 +20,9 @@
     <!-- Saya: a page's navigator.geolocation (SayaLocation) -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Saya: Chrome's cameras (saya/SayaCamera.kt), asked for when a page watches one -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Saya: Chrome's Cast discovery (mDNS) receives multicast only under a MulticastLock (SayaPortal) -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
