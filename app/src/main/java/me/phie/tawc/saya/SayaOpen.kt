@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
@@ -85,6 +86,30 @@ internal object SayaOpen {
             toast("$scheme: を開けませんでした")
         }
     }
+
+    /** The page at [url] in the app that owns its links (YouTube, Maps…), never a browser: Chrome-on-Android's "Open in app". */
+    fun openInApp(context: Context, url: String) {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return toast(context, "このページはアプリで開けません")
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = if (Build.VERSION.SDK_INT >= 30) {
+            view.addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
+        } else {
+            // Android 10 has no such flag: leave out whatever also takes any web page (browsers, this app)
+            val pm = context.packageManager
+            val browsers = pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.invalid/")), 0)
+                .map { android.content.ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+            val apps = pm.queryIntentActivities(view, 0).filter { r -> browsers.none { it.packageName == r.activityInfo.packageName } }
+            if (apps.isEmpty()) return toast(context, "このページを開けるアプリはありません")
+            Intent.createChooser(view, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, browsers.toTypedArray()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            toast(context, "このページを開けるアプリはありません")
+        }
+    }
+
+    private fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 
     /** A guest path: a folder in Android's shared storage opens in the Files app; a file, in an app for its type. */
     private fun openPath(guest: String) {
