@@ -30,14 +30,19 @@ enum audio_op {
     /* The app: */
     AUDIO_CAPTURED = 7, /* PCM follows; a number of the recording, b time the last frame was recorded */
 
-    /* Cameras (camera.h). tawc-audio: */
-    AUDIO_CAMERA_OPEN = 8,  /* a program watches camera a (CAMERA_FRONT, CAMERA_BACK) */
+    /* Cameras and the shared screen (camera.h). tawc-audio: */
+    AUDIO_CAMERA_OPEN = 8,  /* a program watches node a (CAMERA_FRONT, CAMERA_BACK, CAMERA_SCREEN) */
     AUDIO_CAMERA_CLOSE = 9, /* none does any more */
+    AUDIO_SCREEN_NODE = 12, /* the screen's node is there; a its PipeWire id */
     /* The app, a frame in packets of at most CAMERA_PART bytes: */
-    AUDIO_CAMERA_FRAME = 10, /* NV12 follows; a camera | quarter turns clockwise << 8, b offset in the frame */
+    AUDIO_CAMERA_FRAME = 10, /* NV12 (cameras) or RGBA (screen) follows; a node | quarter turns clockwise << 8, b offset in the frame */
+    AUDIO_SCREEN_ADD = 11,   /* make the screen's node, a x b pixels (again: anew) */
+    AUDIO_SCREEN_REMOVE = 13,
 };
 #define CAMERA_FRONT 0
 #define CAMERA_BACK 1
+#define CAMERA_SCREEN 2
+#define SCREEN_MAX 4096 /* width, height */
 #define CAMERA_WIDTH 640
 #define CAMERA_HEIGHT 480
 #define CAMERA_FPS 30

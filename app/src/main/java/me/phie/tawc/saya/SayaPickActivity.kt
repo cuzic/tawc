@@ -24,6 +24,9 @@ class SayaPickActivity : Activity() {
         private const val EXTRA_SHARE = "share"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_PRINT = "print"
+        private const val EXTRA_PROJECT = "project"
+        // The consent of the last screen share, until its [project] callback takes it.
+        @Volatile private var projection: Intent? = null
         private val waiting = ConcurrentHashMap<Int, (List<Uri>) -> Unit>()
         private val ids = AtomicInteger()
 
@@ -41,6 +44,10 @@ class SayaPickActivity : Activity() {
 
         /** Shows Android's print dialog for [pdf]; [done] runs once, on the main thread, when it is over. */
         fun print(context: Context, pdf: java.io.File, done: () -> Unit) = start(context, { done() }) { it.putExtra(EXTRA_PRINT, pdf.path) }
+
+        /** Asks Android's consent to share the screen; [done] runs once, on the main thread, with what MediaProjection wants, null when refused. */
+        fun project(context: Context, done: (Intent?) -> Unit) =
+            start(context, { done(if (it.isEmpty()) null else projection.also { projection = null }) }) { it.putExtra(EXTRA_PROJECT, true) }
 
         private fun start(context: Context, done: (List<Uri>) -> Unit, extras: (Intent) -> Intent) {
             val id = ids.incrementAndGet()
@@ -65,6 +72,10 @@ class SayaPickActivity : Activity() {
         intent.getStringArrayExtra(EXTRA_PERMS)?.let { return requestPermissions(it, 2) }
         intent.getStringExtra(EXTRA_PRINT)?.let { return SayaPrint.print(this, java.io.File(it)) { finish() } }
         @Suppress("DEPRECATION") intent.getParcelableExtra<Intent>(EXTRA_SHARE)?.let { return share(it) }
+        if (intent.getBooleanExtra(EXTRA_PROJECT, false)) {
+            val consent = getSystemService(android.media.projection.MediaProjectionManager::class.java).createScreenCaptureIntent()
+            return runCatching { startActivityForResult(consent, 3) }.onFailure { finish() }.let {}
+        }
         val mimes = intent.getStringArrayExtra(EXTRA_MIMES).orEmpty()
         val create = intent.getStringExtra(EXTRA_CREATE)
         val pick = if (create != null) {
@@ -96,6 +107,11 @@ class SayaPickActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         // shortcut: the chosen app's broadcast may land just after the sheet closes; a second covers it, the sheet's own actions (copy) count as closed
         if (sharing != null) return Handler(Looper.getMainLooper()).postDelayed({ finish() }, 1000).let {}
+        if (requestCode == 3) {
+            if (resultCode == RESULT_OK && data != null) projection = data
+            waiting.remove(id)?.invoke(if (resultCode == RESULT_OK && data != null) listOf(Uri.EMPTY) else emptyList())
+            return finish()
+        }
         val clip = data?.clipData
         val uris = when {
             resultCode != RESULT_OK -> emptyList()

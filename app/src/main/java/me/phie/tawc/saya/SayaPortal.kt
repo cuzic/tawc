@@ -47,6 +47,8 @@ internal object SayaPortal {
     private const val REQUEST = "org.freedesktop.portal.Request"
     private const val PROPERTIES = "org.freedesktop.DBus.Properties"
     private const val CAMERA = "org.freedesktop.portal.Camera"
+    private const val SCREENCAST = "org.freedesktop.portal.ScreenCast"
+    private const val SESSION = "org.freedesktop.portal.Session"
     // the rootfs's PipeWire (tawc-audio.sh), where the camera nodes are
     private const val PIPEWIRE = "tmp/pipewire-0"
     private const val ERR_UNKNOWN = "org.freedesktop.DBus.Error.UnknownMethod"
@@ -173,6 +175,8 @@ internal object SayaPortal {
                     when (msg.body.getOrNull(0)) {
                         IFACE -> mapOf("version" to Variant("u", 4L))
                         CAMERA -> mapOf("version" to Variant("u", 1L), "IsCameraPresent" to Variant("b", File(rootfs(), PIPEWIRE).exists()))
+                        // the screen only (1), no windows; version 4 for restore_token, which Chrome's second session brings
+                        SCREENCAST -> mapOf("version" to Variant("u", 4L), "AvailableSourceTypes" to Variant("u", 1L), "AvailableCursorModes" to Variant("u", 3L))
                         else -> SayaDesktop.portalProperties(msg.body.getOrNull(0)) ?: return false
                     })
                 msg.path == PATH && (msg.iface == IFACE || msg.iface == null) && msg.member == "OpenFile" -> openFile(c, msg)
@@ -181,6 +185,9 @@ internal object SayaPortal {
                 // site, and Android's permission is asked for when a camera first streams
                 msg.path == PATH && msg.iface == CAMERA && msg.member == "AccessCamera" -> request(c, msg, msg.body[0] as Map<*, *>)(0L, emptyList())
                 msg.path == PATH && msg.iface == CAMERA && msg.member == "OpenPipeWireRemote" -> pipewire(c, msg)
+                msg.path == PATH && msg.iface == SCREENCAST -> screenCast(c, msg)
+                // the end of a share is when nobody watches the screen (SayaScreen)
+                msg.iface == SESSION && msg.member == "Close" -> c.reply(msg)
                 // Chrome registers its app id first; nothing to keep
                 msg.path == PATH && msg.iface == "org.freedesktop.host.portal.Registry" && msg.member == "Register" -> c.reply(msg)
                 // Close of a request: Android's picker can't be taken down from here; its answer still comes
@@ -202,20 +209,50 @@ internal object SayaPortal {
         }
     }
 
-    /** Answers the call with its Request object; the returned function sends the Response. */
+    /** Answers the call with its Request object; the returned function sends the Response with these uris. */
     private fun request(c: DBusConnection, msg: DBusMessage, options: Map<*, *> = msg.body[2] as Map<*, *>): (Long, List<String>) -> Unit {
+        val respond = requestWith(c, msg, options)
+        return { code, uris -> respond(code, if (uris.isEmpty()) emptyMap() else mapOf("uris" to Variant("as", uris))) }
+    }
+
+    private fun requestWith(c: DBusConnection, msg: DBusMessage, options: Map<*, *>): (Long, Map<String, Variant>) -> Unit {
         val sender = msg.sender ?: throw DBusException("no sender")
         val token = (options["handle_token"] as? Variant)?.value as? String ?: "saya${System.nanoTime()}"
         val handle = "$PATH/request/${sender.removePrefix(":").replace('.', '_')}/$token"
         c.reply(msg, "o", listOf(handle))
-        return { code, uris ->
-            val results: Map<String, Variant> = if (uris.isEmpty()) emptyMap() else mapOf("uris" to Variant("as", uris))
+        return { code, results ->
             runCatching { c.signal(handle, REQUEST, "Response", "ua{sv}", listOf(code, results), destination = sender) }
                 .onFailure { Log.w(TAG, "portal: response failed", it) }
         }
     }
 
-    /** A connection to the rootfs's PipeWire, for Chrome to find the cameras on. */
+    /**
+     * Android's screen as Chrome's "Entire Screen" ([SayaScreen]). Start asks Android's consent; the
+     * second session of the same share (with a restore_token) gets the same screen without asking.
+     */
+    private fun screenCast(c: DBusConnection, msg: DBusMessage) {
+        when (msg.member) {
+            "CreateSession" -> {
+                val options = msg.body[0] as Map<*, *>
+                val token = (options["session_handle_token"] as? Variant)?.value as? String ?: "saya${System.nanoTime()}"
+                val session = "$PATH/session/${(msg.sender ?: throw DBusException("no sender")).removePrefix(":").replace('.', '_')}/$token"
+                requestWith(c, msg, options)(0L, mapOf("session_handle" to Variant("s", session)))
+            }
+            "SelectSources" -> requestWith(c, msg, msg.body[1] as Map<*, *>)(0L, emptyMap())
+            "Start" -> {
+                val respond = requestWith(c, msg, msg.body[2] as Map<*, *>)
+                SayaScreen.start(app) { s ->
+                    if (s == null) return@start respond(CANCELLED, emptyMap())
+                    val stream = listOf(s.node.toLong(), mapOf("size" to Variant("(ii)", listOf(s.width, s.height)), "source_type" to Variant("u", 1L)))
+                    respond(0L, mapOf("streams" to Variant("a(ua{sv})", listOf(stream)), "restore_token" to Variant("s", "saya-screen")))
+                }
+            }
+            "OpenPipeWireRemote" -> pipewire(c, msg)
+            else -> c.error(msg, ERR_UNKNOWN, "no ${msg.member}")
+        }
+    }
+
+    /** A connection to the rootfs's PipeWire, for Chrome to find the cameras (and the shared screen) on. */
     private fun pipewire(c: DBusConnection, msg: DBusMessage) {
         val s = LocalSocket(LocalSocket.SOCKET_STREAM)
         try {

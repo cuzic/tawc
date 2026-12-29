@@ -29,15 +29,15 @@ import java.nio.ByteOrder
  * which Chrome finds through SayaPortal's Camera portal. A camera is open
  * only while a program watches its node; the CAMERA permission is asked
  * for then, Chrome having asked the page's user already. Frames are NV12
- * of a fixed size, upright by Android's account of the turns.
+ * of a fixed size, upright by Android's account of the turns. The same
+ * connection carries the shared screen ([SayaScreen]).
  */
 internal class SayaCamera(private val context: Context, private val socket: LocalSocket) {
     private val thread = HandlerThread("saya-camera").apply { start() }
     private val handler = Handler(thread.looper)
     private val packet = ByteArray(HEADER + PART)
-    private val view = ByteBuffer.wrap(packet).order(ByteOrder.LITTLE_ENDIAN)
     private val frame = ByteArray(FRAME)
-    private val pfds = arrayOf(StructPollfd().apply { fd = socket.fileDescriptor; events = OsConstants.POLLOUT.toShort() })
+    private val note = ByteArray(HEADER)
 
     // The camera thread's.
     private var wanted = -1
@@ -49,6 +49,7 @@ internal class SayaCamera(private val context: Context, private val socket: Loca
     fun serve() {
         val header = ByteArray(HEADER)
         val m = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+        link = this
         try {
             while (true) {
                 val n = try {
@@ -59,11 +60,14 @@ internal class SayaCamera(private val context: Context, private val socket: Loca
                 if (n < HEADER) return
                 val index = m.getInt(4)
                 when (m.getInt(0)) {
-                    OPEN -> handler.post { open(index) }
-                    CLOSE -> handler.post { if (wanted == index) close() }
+                    OPEN -> if (index == SCREEN) SayaScreen.watched(true) else handler.post { open(index) }
+                    CLOSE -> if (index == SCREEN) SayaScreen.watched(false) else handler.post { if (wanted == index) close() }
+                    SCREEN_NODE -> SayaScreen.onNode(index)
                 }
             }
         } finally {
+            if (link === this) link = null
+            SayaScreen.linkGone()
             handler.post {
                 close()
                 thread.quitSafely()
@@ -153,26 +157,41 @@ internal class SayaCamera(private val context: Context, private val socket: Loca
 
     private fun send(index: Int, image: Image) {
         toNv12(image, frame)
-        view.putInt(0, FRAME_OP).putInt(4, index or (turns shl 8)).putInt(12, 0)
+        sendFrame(packet, index or (turns shl 8), frame, FRAME)
+    }
+
+    /** [frame] to node [a] (and its turns) in parts, [packet] as the buffer: one per thread. */
+    fun sendFrame(packet: ByteArray, a: Int, frame: ByteArray, size: Int) {
+        val view = ByteBuffer.wrap(packet).order(ByteOrder.LITTLE_ENDIAN)
+        view.putInt(0, FRAME_OP).putInt(4, a).putInt(12, 0)
         var offset = 0
-        while (offset < FRAME) {
-            val size = minOf(PART, FRAME - offset)
+        while (offset < size) {
+            val part = minOf(PART, size - offset)
             // A full socket: tawc-audio waits for the next whole frame.
             if (!writable()) return
             view.putInt(8, offset)
-            System.arraycopy(frame, offset, packet, HEADER, size)
-            try {
-                Os.write(socket.fileDescriptor, packet, 0, HEADER + size)
-            } catch (_: ErrnoException) {
-                return
-            }
-            offset += size
+            System.arraycopy(frame, offset, packet, HEADER, part)
+            if (!write(packet, HEADER + part)) return
+            offset += part
         }
     }
 
+    /** One of protocol.h's messages without data. */
+    fun message(op: Int, a: Int = 0, b: Int = 0) = synchronized(note) {
+        ByteBuffer.wrap(note).order(ByteOrder.LITTLE_ENDIAN).putInt(op).putInt(a).putInt(b).putInt(0)
+        writable() && write(note, HEADER)
+    }
+
+    private fun write(bytes: ByteArray, size: Int) = try {
+        Os.write(socket.fileDescriptor, bytes, 0, size) == size
+    } catch (_: ErrnoException) {
+        false
+    }
+
+    // Its own poll set: two threads write.
     private fun writable(): Boolean = try {
-        pfds[0].revents = 0
-        Os.poll(pfds, WRITE_WAIT_MS) > 0
+        val pfd = StructPollfd().apply { fd = socket.fileDescriptor; events = OsConstants.POLLOUT.toShort() }
+        Os.poll(arrayOf(pfd), WRITE_WAIT_MS) > 0
     } catch (_: ErrnoException) {
         false
     }
@@ -180,16 +199,24 @@ internal class SayaCamera(private val context: Context, private val socket: Loca
     companion object {
         private const val TAG = "saya"
 
+        /** The connection to tawc-audio's camera nodes, while there is one. */
+        @Volatile var link: SayaCamera? = null
+            private set
+
         // audiobridge/protocol.h
-        private const val HEADER = 16
+        const val HEADER = 16
         private const val OPEN = 8
         private const val CLOSE = 9
         private const val FRAME_OP = 10
+        const val SCREEN_ADD = 11
+        private const val SCREEN_NODE = 12
+        const val SCREEN_REMOVE = 13
         private const val FRONT = 0
+        private const val SCREEN = 2
+        const val PART = 61440
         const val WIDTH = 640
         const val HEIGHT = 480
         private const val FRAME = WIDTH * HEIGHT * 3 / 2
-        private const val PART = 61440
         private const val WRITE_WAIT_MS = 100
 
         /** [image] (YUV_420_888, [WIDTH] x [HEIGHT]) into [out] as NV12. */
