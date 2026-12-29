@@ -1,12 +1,14 @@
 package me.phie.tawc.audio
 
 import android.content.Context
+import android.media.AudioRecord
 import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.Process
+import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -18,14 +20,13 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Collections
 import kotlin.concurrent.thread
+import me.phie.tawc.saya.SayaMic
 
 /**
  * The app's end of tawc-audio (audiobridge/, notes/audio.md): a socket
  * in the shared folder with one connection for the speaker and one for
  * the microphone, a thread each. Both sleep in a read while there is
- * nothing to do. Messages: audiobridge/protocol.h. Saya opens no
- * microphone: the input connection is only held open, and tawc-audio
- * records silence.
+ * nothing to do. Messages: audiobridge/protocol.h.
  */
 internal class AudioLink(private val context: Context, private val file: File) {
     private val bound = LocalSocket(LocalSocket.SOCKET_SEQPACKET)
@@ -33,6 +34,9 @@ internal class AudioLink(private val context: Context, private val file: File) {
     private val connections = Collections.synchronizedSet(HashSet<LocalSocket>())
     private val threads = Collections.synchronizedSet(HashSet<Thread>())
     @Volatile private var stopped = false
+
+    /** When the last recording ended, [RECORDING] during one. */
+    @Volatile private var recordedAt = 0L
 
     init {
         file.delete()
@@ -140,6 +144,15 @@ internal class AudioLink(private val context: Context, private val file: File) {
             }
         }
 
+        /** Something to read, the end included, within [timeoutMs]. */
+        fun hasNews(timeoutMs: Int): Boolean = poll(OsConstants.POLLIN, timeoutMs)
+
+        /** A header, with the PCM behind it in [bytes]. Dropped if tawc-audio doesn't read. */
+        fun writePcm(op: Int, a: Int, b: Int, pcmBytes: Int) {
+            view.putInt(0, op).putInt(4, a).putInt(8, b).putInt(12, 0)
+            if (poll(OsConstants.POLLOUT, 0)) write(bytes, HEADER + pcmBytes)
+        }
+
         fun writeMessage(op: Int, a: Int, b: Int, c: Int) {
             ByteBuffer.wrap(answer).order(ByteOrder.LITTLE_ENDIAN).putInt(op).putInt(a).putInt(b).putInt(c)
             if (poll(OsConstants.POLLOUT, 0)) write(answer, answer.size)
@@ -166,8 +179,7 @@ internal class AudioLink(private val context: Context, private val file: File) {
     private fun serveSpeaker(c: Connection) {
         val playback = Playback(
             open = { lowLatency -> TrackSpeaker.open(context, lowLatency) },
-            // The fast path is for calls, and nothing records here.
-            wantsLowLatency = { false },
+            wantsLowLatency = { recordedAt.let { it == RECORDING || it != 0L && SystemClock.uptimeMillis() - it < LINGER_MS } },
             nowUs = ::nowUs,
         )
         fun pause() {
@@ -235,10 +247,107 @@ internal class AudioLink(private val context: Context, private val file: File) {
 
     // ---- Microphone ---------------------------------------------------
 
-    // shortcut: no microphone, RECORD/END are read and ignored, so Linux apps
-    // record silence; port capture() from upstream TAWC if Saya ever needs one.
     private fun serveMicrophone(c: Connection) {
-        while (c.read() >= HEADER) Unit
+        while (true) {
+            if (c.read() < HEADER) return
+            if (c.op == RECORD && !capture(c)) return
+        }
+    }
+
+    /**
+     * One recording, until tawc-audio ends it. Programs that open the
+     * microphone again right after (Easy Effects, a call that starts) keep
+     * the open one. False: the connection is gone.
+     */
+    private fun capture(c: Connection): Boolean {
+        var number = c.a
+        var rec: AudioRecord? = null
+        var time = CaptureClock()
+        var checkAt = 0L
+        var retryAt = 0L
+        SayaMic.begin(context)
+        recordedAt = RECORDING
+        try {
+            while (true) {
+                // Follow the setting (and a permission grant) twice a second.
+                val now = SystemClock.uptimeMillis()
+                if (now >= checkAt) {
+                    checkAt = now + CHECK_MS
+                    val allowed = AudioPorts.micAllowed(context)
+                    if (rec != null && !allowed) {
+                        AudioPorts.close(rec)
+                        rec = null
+                    } else if (rec == null && allowed && now >= retryAt) {
+                        rec = AudioPorts.openRecord(context)
+                        time = CaptureClock()
+                        if (rec == null) retryAt = now + RETRY_MS
+                    }
+                }
+                val r = rec
+                if (r != null) {
+                    // A short wait, then all there is: devices deliver 4 to 20 ms at a time.
+                    var n = r.read(c.bytes, HEADER, MIC_CHUNK, AudioRecord.READ_BLOCKING)
+                    if (n > 0) {
+                        n += r.read(c.bytes, HEADER + n, MIC_MAX - n, AudioRecord.READ_NON_BLOCKING).coerceAtLeast(0)
+                        val at = time.lastFrameUs(r, n / AudioPorts.IN_FRAME)
+                        c.writePcm(CAPTURED, number, at, n)
+                    } else {
+                        Log.w(TAG, "audio in: AudioRecord.read returned $n")
+                        AudioPorts.close(r)
+                        rec = null
+                    }
+                }
+                // Without a microphone tawc-audio has silence of its own.
+                while (c.hasNews(if (rec != null) 0 else CHECK_MS.toInt())) {
+                    if (c.read() < HEADER) return false
+                    if (c.op != END) continue
+                    if (!c.hasNews(REOPEN_MS)) return true
+                    if (c.read() < HEADER) return false
+                    number = c.a
+                    rec?.let { time.skipOld(it, c.bytes) }
+                }
+            }
+        } finally {
+            rec?.let { AudioPorts.close(it) }
+            recordedAt = SystemClock.uptimeMillis()
+            SayaMic.end()
+        }
+    }
+
+    /** When the last frame read was recorded, by Android's own account. */
+    private class CaptureClock {
+        private val stamp = AudioTimestamp()
+        private var valid = false
+        private var frames = 0L
+        private var reads = 0
+
+        /** Leave out what was recorded while nobody listened. */
+        fun skipOld(r: AudioRecord, into: ByteArray) {
+            while (true) {
+                val n = r.read(into, 0, into.size, AudioRecord.READ_NON_BLOCKING)
+                if (n <= 0) return
+                frames += n / AudioPorts.IN_FRAME
+            }
+        }
+
+        fun lastFrameUs(r: AudioRecord, count: Int): Int {
+            frames += count
+            if (reads++ % STAMP_EVERY == 0) {
+                valid = r.getTimestamp(stamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS
+            }
+            val now = System.nanoTime()
+            if (valid) {
+                val at = stamp.nanoTime + (frames - stamp.framePosition) * 1_000_000_000 / AudioPorts.RATE
+                if (now - at in 0..MAX_AGE_NS) return (at / 1000).toInt()
+            }
+            return ((now - USUAL_AGE_NS) / 1000).toInt()
+        }
+
+        private companion object {
+            const val STAMP_EVERY = 32
+            const val MAX_AGE_NS = 200_000_000L
+            const val USUAL_AGE_NS = 10_000_000L
+        }
     }
 
     private companion object {
@@ -253,6 +362,9 @@ internal class AudioLink(private val context: Context, private val file: File) {
         const val PLAY = 2
         const val SILENT = 3
         const val LEVEL = 4
+        const val RECORD = 5
+        const val END = 6
+        const val CAPTURED = 7
 
         const val TIMEOUT = -1
         const val HELLO_MS = 2000
@@ -260,6 +372,14 @@ internal class AudioLink(private val context: Context, private val file: File) {
         const val MAX_DELAY_US = 2_000_000L
         /** Nothing came for this long: pause the track, freeing the route. */
         const val IDLE_PAUSE_MS = 3000
+        /** The fast path stays this long after a recording. */
+        const val LINGER_MS = 10_000L
+        const val RECORDING = Long.MAX_VALUE
+        const val CHECK_MS = 500L
+        const val REOPEN_MS = 300
+        const val RETRY_MS = 5000L
+        const val MIC_CHUNK = AudioPorts.RATE * AudioPorts.IN_FRAME / 100
+        const val MIC_MAX = MAX_FRAMES * AudioPorts.IN_FRAME
 
         /** CLOCK_MONOTONIC in us, like tawc-audio's. */
         fun nowUs(): Int = (System.nanoTime() / 1000).toInt()

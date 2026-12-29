@@ -1,20 +1,25 @@
 package me.phie.tawc.audio
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.MediaRecorder
 import android.util.Log
 
 /**
- * Opens Android's speaker in the bridge's fixed format (s16, 48 kHz,
- * stereo) on Android's default route. Saya has no microphone: tawc-audio
- * gives Linux apps silence instead (notes/audio.md "Microphone").
+ * Opens Android's speaker and microphone in the bridge's fixed formats
+ * (s16, 48 kHz, stereo out, mono in) on Android's default routes.
  */
 internal object AudioPorts {
     private const val TAG = "tawc"
     const val RATE = 48000
     const val OUT_FRAME = 4
+    const val IN_FRAME = 2
     /** Open tracks: the bridge opens one while sound comes and closes it when silent ([saya.SayaPower]). */
     val playing = java.util.concurrent.atomic.AtomicInteger()
 
@@ -61,4 +66,42 @@ internal object AudioPorts {
         t.release()
         playing.decrementAndGet()
     }
+
+    // MIC, not VOICE_COMMUNICATION: Chrome cancels echo and noise itself.
+    @SuppressLint("MissingPermission") // checked by micAllowed
+    fun openRecord(@Suppress("UNUSED_PARAMETER") context: Context): AudioRecord? = try {
+        val min = AudioRecord.getMinBufferSize(
+            RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+        )
+        val r = AudioRecord.Builder()
+            .setAudioSource(MediaRecorder.AudioSource.MIC)
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .build(),
+            )
+            .setBufferSizeInBytes(maxOf(min, RATE * IN_FRAME / 10))
+            .build()
+        if (r.state != AudioRecord.STATE_INITIALIZED) {
+            Log.w(TAG, "audio in: AudioRecord did not initialize")
+            r.release()
+            null
+        } else {
+            r.startRecording()
+            r
+        }
+    } catch (t: Throwable) {
+        Log.w(TAG, "audio in: AudioRecord failed", t)
+        null
+    }
+
+    fun close(r: AudioRecord) {
+        runCatching { r.stop() }
+        r.release()
+    }
+
+    fun micAllowed(context: Context): Boolean =
+        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 }

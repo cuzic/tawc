@@ -449,7 +449,7 @@ static int connect_app(const char *path, uint32_t kind) {
 static bool add_node(struct node *n, struct pw_core *core, const struct pw_stream_events *events, uint32_t channels,
     struct pw_properties *props) {
     pw_properties_set(props, PW_KEY_MEDIA_TYPE, "Audio");
-    pw_properties_set(props, PW_KEY_PRIORITY_SESSION, "2000");
+    if (!pw_properties_get(props, PW_KEY_PRIORITY_SESSION)) pw_properties_set(props, PW_KEY_PRIORITY_SESSION, "2000");
     pw_properties_set(props, PW_KEY_NODE_VIRTUAL, "false");
     n->stream = pw_stream_new(core, "tawc-audio", props);
     if (!n->stream) return false;
@@ -530,6 +530,8 @@ static int start(struct bridge *b, struct pw_context *context, const char *socke
             PW_KEY_MEDIA_CLASS, "Audio/Source",
             PW_KEY_NODE_NAME, "tawc-input",
             PW_KEY_NODE_DESCRIPTION, "Android microphone",
+            /* Above the speaker, whose monitor WirePlumber would make the default microphone. */
+            PW_KEY_PRIORITY_SESSION, "2001",
             PW_KEY_NODE_LATENCY, QUANTUM_RECORDING "/48000",
             NULL))) {
         say("no devices: %s\n", strerror(errno));

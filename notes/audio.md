@@ -1,6 +1,6 @@
 # Audio
 
-**Saya fork:** only the main route below is ported (2026-12-27). No `FifoBridge` (where `tawc-audio` cannot run, Linux apps get no sound and the app logs why), no microphone (the input node records silence; no `RECORD_AUDIO`), no device picks (Android's default route), no Settings UI (`Settings.audioEnabled`, default on), no battery/`AppPower` or `GuestServices` hooks. The rest of this note is upstream TAWC's design.
+**Saya fork:** only the main route below is ported (2026-12-27; the microphone 2026-12-29, its permission asked for by `saya/SayaMic.kt` instead of upstream's `Capture`, no microphone foreground type). No `FifoBridge` (where `tawc-audio` cannot run, Linux apps get no sound and the app logs why), no device picks (Android's default route), no Settings UI (`Settings.audioEnabled`, default on), no battery/`AppPower` or `GuestServices` hooks. The rest of this note is upstream TAWC's design.
 
 
 Linux apps get sound output and microphone input through a PipeWire stack inside the rootfs. Its two devices belong to `tawc-audio`, a small PipeWire module of ours that talks to the app over a socket in the shared `/usr/share/tawc/`. Status: tested on the Lenovo tablet and the S23 (2026-12-23).
