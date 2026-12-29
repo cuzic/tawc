@@ -337,8 +337,8 @@ object NativeBridge {
      *  it. [timestampMs] is the ClipDescription timestamp (0 if the OEM
      *  build doesn't stamp clips); [ownWrite] marks TAWC's own
      *  Wayland→Android mirror writes. Content is fetched lazily at paste
-     *  time via [fetchClipboardText]. */
-    external fun nativeOnAndroidClipAvailable(timestampMs: Long, ownWrite: Boolean)
+     *  time via [fetchClipboard]. [kinds] is [ClipboardBridge.KIND_TEXT] etc. */
+    external fun nativeOnAndroidClipAvailable(timestampMs: Long, ownWrite: Boolean, kinds: Int)
 
     /** Structured debug counters for clipboard integration tests. */
     external fun nativeClipboardDebugState(): String?
@@ -757,11 +757,19 @@ object NativeBridge {
     }
 
     /** Called from native when a Wayland/X11 client selection should become
-     * Android's system clipboard text. */
+     * Android's system clipboard text, with its HTML when the client had one. */
     @JvmStatic
-    fun onSetAndroidClipboardText(text: String) {
+    fun onSetAndroidClipboardText(text: String, html: String?) {
         mainHandler.post {
-            ClipboardBridge.setTextFromCompositor(text)
+            ClipboardBridge.setTextFromCompositor(text, html)
+        }
+    }
+
+    /** Called from native when a client copied an image (PNG bytes). */
+    @JvmStatic
+    fun onSetAndroidClipboardPng(png: ByteArray) {
+        mainHandler.post {
+            ClipboardBridge.setPngFromCompositor(png)
         }
     }
 
@@ -775,15 +783,16 @@ object NativeBridge {
      *  compositor-owned Android selection. Runs the real clipboard read —
      *  deliberately not posted to the main thread, the fetch thread blocks
      *  on the result. Null when the clip is unreadable (TAWC not focused),
-     *  not text, or over the size cap. Never throws: some OEM builds throw
+     *  without [mime] (text/plain, text/html, image/png), or over the size
+     *  cap. Never throws: some OEM builds throw
      *  SecurityException instead of returning null for unfocused reads, and
      *  an exception left pending on the fetch thread would kill the process
      *  on detach. */
     @JvmStatic
-    fun fetchClipboardText(): String? = try {
-        ClipboardBridge.getTextForPaste()
+    fun fetchClipboard(mime: String): ByteArray? = try {
+        ClipboardBridge.getForPaste(mime)
     } catch (e: Exception) {
-        Log.w(TAG, "fetchClipboardText: clipboard read failed", e)
+        Log.w(TAG, "fetchClipboard: clipboard read failed", e)
         null
     }
 }

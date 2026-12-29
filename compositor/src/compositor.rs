@@ -258,7 +258,8 @@ pub struct TawcState {
     /// The live selection is a Wayland client's and its text is already
     /// in Android's clipboard, so the client is no longer needed to serve
     /// it (see `event_loop::check_idle`). Cleared on every new selection.
-    pub selection_mirrored: bool,
+    /// Holds the mirrored `clipboard::KIND_*` bits, 0 when not mirrored.
+    pub selection_mirrored: u8,
     /// Live `wl_surface`s, Xwayland's included.
     pub surface_count: usize,
     /// Since when nothing has been connected; drives auto-stop.
@@ -448,7 +449,7 @@ impl TawcState {
             text_input_state: TextInputState::new(),
             clipboard_pull: None,
             last_announced_android_clip_ts: None,
-            selection_mirrored: false,
+            selection_mirrored: 0,
             surface_count: 0,
             idle_since: None,
             hardware_keys_down: HashSet::new(),
@@ -1562,7 +1563,7 @@ impl SelectionHandler for TawcState {
     ) {
         let mime_types = source.as_ref().map(|source| source.mime_types());
         if ty == SelectionTarget::Clipboard {
-            self.selection_mirrored = false;
+            self.selection_mirrored = 0;
         }
         if let Some(xwm) = self.xwm.as_mut() {
             if let Err(e) = xwm.new_selection(ty, mime_types.clone()) {
@@ -1589,7 +1590,7 @@ impl SelectionHandler for TawcState {
         user_data: &Self::SelectionUserData,
     ) {
         match user_data {
-            crate::clipboard::SelectionUserData::Android(serial) => {
+            crate::clipboard::SelectionUserData::Android(serial, _) => {
                 if ty != SelectionTarget::Clipboard {
                     return;
                 }
@@ -1600,7 +1601,7 @@ impl SelectionHandler for TawcState {
                 if crate::clipboard::current_android_selection_serial(self) != Some(*serial) {
                     return;
                 }
-                crate::clipboard::write_android_clipboard_to_fd(fd);
+                crate::clipboard::write_android_clipboard_to_fd(fd, &mime_type);
             }
             crate::clipboard::SelectionUserData::X11(selection) => {
                 if let Some(xwm) = self.xwm.as_mut() {

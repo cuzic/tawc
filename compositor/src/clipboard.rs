@@ -1,4 +1,5 @@
-//! Text clipboard bridge between Android and Wayland selections.
+//! Clipboard bridge between Android and Wayland selections: text, HTML
+//! (alongside its text) and PNG images.
 //!
 //! Smithay owns the Wayland data-device protocol mechanics. This module
 //! owns TAWC's platform bridge policy: text MIME selection, eager
@@ -39,6 +40,17 @@ use crate::compositor::TawcState;
 /// crosses this boundary and leave Android's clipboard unchanged.
 pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 
+/// Cap for a PNG pulled into Android or pasted from it.
+pub const MAX_IMAGE_BYTES: usize = 32 * 1024 * 1024;
+
+pub const HTML_MIME: &str = "text/html";
+pub const PNG_MIME: &str = "image/png";
+
+/// What an Android clip holds, as announced by Kotlin (bits).
+pub const KIND_TEXT: u8 = 1;
+pub const KIND_HTML: u8 = 2;
+pub const KIND_PNG: u8 = 4;
+
 const PULL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Deadline for draining a paste into a client-supplied pipe. A client
@@ -60,7 +72,8 @@ pub enum SelectionUserData {
     /// [`write_android_clipboard_to_fd`]) so the OS paste toast fires
     /// only when a client actually pastes. Carries the serial of the
     /// announce it came from — see [`refresh_android_selection`].
-    Android(u64),
+    /// The second field is the clip's `KIND_*` bits.
+    Android(u64, u8),
     X11(SelectionTarget),
 }
 
@@ -85,10 +98,11 @@ pub enum ClipboardEvent {
     /// read. `ts` is the clip's `ClipDescription.getTimestamp()` (0 on
     /// OEM builds that don't stamp clips); `own_write` means the clip
     /// was written by TAWC's own Wayland→Android mirror.
-    AndroidClipAvailable { ts: i64, own_write: bool },
+    AndroidClipAvailable { ts: i64, own_write: bool, kinds: u8 },
+    /// Pull `mimes` one after another, then publish them together.
     PullSelection {
         source: PullSource,
-        mime_type: String,
+        mimes: Vec<String>,
     },
 }
 
@@ -117,9 +131,9 @@ pub fn clear_clipboard_sender() {
     *CLIPBOARD_SENDER.lock().unwrap() = None;
 }
 
-pub fn send_android_clip_available(ts: i64, own_write: bool) {
+pub fn send_android_clip_available(ts: i64, own_write: bool, kinds: u8) {
     if let Some(sender) = CLIPBOARD_SENDER.lock().unwrap().as_ref() {
-        let _ = sender.send(ClipboardEvent::AndroidClipAvailable { ts, own_write });
+        let _ = sender.send(ClipboardEvent::AndroidClipAvailable { ts, own_write, kinds });
     }
 }
 
@@ -191,14 +205,14 @@ fn process_tty(pid: i32) -> Option<i32> {
 /// `allow_selection_access`, so re-announcing there would only churn
 /// CLIPBOARD ownership under X clients for nothing.
 pub fn refresh_android_selection(state: &TawcState) {
-    if current_android_selection_serial(state).is_none() {
+    let Some(kinds) = current_android_selection_kinds(state) else {
         return;
-    }
+    };
     smithay::wayland::selection::data_device::set_data_device_selection(
         &state.display_handle,
         &state.seat,
-        text_mime_types(),
-        SelectionUserData::Android(next_android_selection_serial()),
+        android_mime_types(kinds),
+        SelectionUserData::Android(next_android_selection_serial(), kinds),
     );
 }
 
@@ -210,7 +224,18 @@ pub fn current_android_selection_serial(state: &TawcState) -> Option<u64> {
     )
     .as_deref()
     {
-        Some(SelectionUserData::Android(serial)) => Some(*serial),
+        Some(SelectionUserData::Android(serial, _)) => Some(*serial),
+        _ => None,
+    }
+}
+
+fn current_android_selection_kinds(state: &TawcState) -> Option<u8> {
+    match smithay::wayland::selection::data_device::current_data_device_selection_userdata(
+        &state.seat,
+    )
+    .as_deref()
+    {
+        Some(SelectionUserData::Android(_, kinds)) => Some(*kinds),
         _ => None,
     }
 }
@@ -224,16 +249,44 @@ pub fn next_android_selection_serial() -> u64 {
 /// through the clipboard channel because Smithay invokes the selection
 /// handlers before installing the new selection in seat state.
 pub fn queue_selection_pull(source: PullSource, mime_types: &[String]) {
-    let Some(mime_type) = preferred_text_mime(mime_types) else {
+    info!("clipboard: {} selection offers {:?}", source.label(), mime_types);
+    let Some(mimes) = pull_plan(mime_types) else {
         return;
     };
     if let Some(sender) = CLIPBOARD_SENDER.lock().unwrap().as_ref() {
-        let _ = sender.send(ClipboardEvent::PullSelection { source, mime_type });
+        let _ = sender.send(ClipboardEvent::PullSelection { source, mimes });
     }
+}
+
+/// What to pull from an offer: text, plus its HTML when offered; a PNG
+/// only when there is no text (Chrome's "Copy image").
+pub fn pull_plan(mime_types: &[String]) -> Option<Vec<String>> {
+    let offers = |m: &str| mime_types.iter().any(|c| c == m);
+    if let Some(text) = preferred_text_mime(mime_types) {
+        let mut plan = vec![text];
+        if offers(HTML_MIME) {
+            plan.push(HTML_MIME.to_string());
+        }
+        return Some(plan);
+    }
+    offers(PNG_MIME).then(|| vec![PNG_MIME.to_string()])
 }
 
 pub fn text_mime_types() -> Vec<String> {
     TEXT_MIMES.iter().map(|m| (*m).to_string()).collect()
+}
+
+/// MIME types offered for an Android clip with `KIND_*` bits `kinds`.
+/// HTML clips carry their text too, so text is offered for them.
+pub fn android_mime_types(kinds: u8) -> Vec<String> {
+    let mut mimes = if kinds & (KIND_TEXT | KIND_HTML) != 0 { text_mime_types() } else { Vec::new() };
+    if kinds & KIND_HTML != 0 {
+        mimes.push(HTML_MIME.to_string());
+    }
+    if kinds & KIND_PNG != 0 {
+        mimes.push(PNG_MIME.to_string());
+    }
+    mimes
 }
 
 pub fn preferred_text_mime(mime_types: &[String]) -> Option<String> {
@@ -243,8 +296,8 @@ pub fn preferred_text_mime(mime_types: &[String]) -> Option<String> {
         .map(|m| (*m).to_string())
 }
 
-pub fn is_supported_text_mime(mime_type: &str) -> bool {
-    TEXT_MIMES.contains(&mime_type)
+pub fn is_supported_android_mime(mime_type: &str) -> bool {
+    TEXT_MIMES.contains(&mime_type) || mime_type == HTML_MIME || mime_type == PNG_MIME
 }
 
 pub fn pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
@@ -272,6 +325,77 @@ pub struct ActivePull {
     buf: Vec<u8>,
     label: &'static str,
     source: PullSource,
+    /// MIME being read now, the ones still to read, and those read.
+    mime: String,
+    rest: Vec<String>,
+    got: Vec<(String, Vec<u8>)>,
+}
+
+/// Ask the selection owner for `mimes[0]` and start reading it; the rest
+/// follow when it is done. Returns false if the request failed.
+pub fn request_pull(
+    handle: &LoopHandle<'static, TawcState>,
+    state: &mut TawcState,
+    source: PullSource,
+    mut mimes: Vec<String>,
+    got: Vec<(String, Vec<u8>)>,
+) -> bool {
+    if mimes.is_empty() {
+        return false;
+    }
+    let mime = mimes.remove(0);
+    let (read_fd, write_fd) = match pipe() {
+        Ok(fds) => fds,
+        Err(e) => {
+            warn!("clipboard: pipe failed for selection pull: {}", e);
+            return false;
+        }
+    };
+    let requested = match source {
+        PullSource::Wayland => {
+            match smithay::wayland::selection::data_device::request_data_device_client_selection(
+                &state.seat,
+                mime.clone(),
+                write_fd,
+            ) {
+                Ok(()) => {
+                    // Flush so the owner sees the send request
+                    // without waiting for a frame tick.
+                    if let Err(e) = state.display_handle.flush_clients() {
+                        error!("flush_clients error after clipboard request: {}", e);
+                    }
+                    true
+                }
+                Err(e) => {
+                    warn!("clipboard: wayland selection request failed: {:?}", e);
+                    false
+                }
+            }
+        }
+        PullSource::X11 => match state.xwm.as_mut() {
+            Some(xwm) => xwm
+                .send_selection(SelectionTarget::Clipboard, mime.clone(), write_fd)
+                .map_err(|e| warn!("clipboard: x11 selection request failed: {:?}", e))
+                .is_ok(),
+            None => false,
+        },
+    };
+    if requested {
+        start_pull(handle, state, read_fd, source, mime, mimes, got);
+    } else {
+        publish_gathered(state, source, got);
+    }
+    requested
+}
+
+/// Put what was read into Android's clipboard. Also called when a later
+/// MIME fails, so the text read before it still goes in.
+fn publish_gathered(state: &mut TawcState, source: PullSource, got: Vec<(String, Vec<u8>)>) {
+    if got.is_empty() {
+        return;
+    }
+    let kinds = publish_to_android(source.label(), got);
+    state.selection_mirrored = if matches!(source, PullSource::Wayland) { kinds } else { 0 };
 }
 
 /// Begin mirroring the selection readable on `fd` into Android,
@@ -281,6 +405,9 @@ pub fn start_pull(
     state: &mut TawcState,
     fd: OwnedFd,
     source: PullSource,
+    mime: String,
+    rest: Vec<String>,
+    got: Vec<(String, Vec<u8>)>,
 ) {
     let label = source.label();
     cancel_pull(handle, state);
@@ -312,6 +439,7 @@ pub fn start_pull(
             data.loop_handle().remove(pull.fd_token);
             warn!("clipboard: timed out waiting for {} selection source", pull.label);
             PULL_TIMEOUTS_TOTAL.fetch_add(1, Ordering::Relaxed);
+            publish_gathered(data, pull.source, pull.got);
         }
         TimeoutAction::Drop
     }) {
@@ -330,6 +458,9 @@ pub fn start_pull(
         buf: Vec::new(),
         label,
         source,
+        mime,
+        rest,
+        got,
     });
 }
 
@@ -377,20 +508,28 @@ fn pull_readable(
     loop {
         match file.read(&mut chunk) {
             Ok(0) => {
-                let pull = finish_pull(handle, state, id);
-                let from_wayland = matches!(pull.source, PullSource::Wayland);
-                state.selection_mirrored = publish_to_android(pull) && from_wayland;
+                let mut pull = finish_pull(handle, state, id);
+                pull.got.push((pull.mime, pull.buf));
+                if pull.rest.is_empty() {
+                    publish_gathered(state, pull.source, pull.got);
+                } else {
+                    // Smithay has installed this selection already, so the
+                    // next MIME is asked of the same owner.
+                    request_pull(handle, state, pull.source, pull.rest, pull.got);
+                }
                 return PostAction::Remove;
             }
             Ok(n) => {
                 let pull = state.clipboard_pull.as_mut().unwrap();
                 pull.buf.extend_from_slice(&chunk[..n]);
-                if pull.buf.len() > MAX_TEXT_BYTES {
+                let cap = if pull.mime == PNG_MIME { MAX_IMAGE_BYTES } else { MAX_TEXT_BYTES };
+                if pull.buf.len() > cap {
                     let pull = finish_pull(handle, state, id);
                     warn!(
-                        "clipboard: {} selection exceeded {} byte cap; dropping",
-                        pull.label, MAX_TEXT_BYTES
+                        "clipboard: {} {} selection exceeded {} byte cap; dropping",
+                        pull.label, pull.mime, cap
                     );
+                    publish_gathered(state, pull.source, pull.got);
                     return PostAction::Remove;
                 }
             }
@@ -401,44 +540,58 @@ fn pull_readable(
             Err(e) => {
                 let pull = finish_pull(handle, state, id);
                 warn!("clipboard: failed reading {} selection: {}", pull.label, e);
+                publish_gathered(state, pull.source, pull.got);
                 return PostAction::Remove;
             }
         }
     }
 }
 
-fn publish_to_android(pull: ActivePull) -> bool {
-    match String::from_utf8(pull.buf) {
+/// Returns the `KIND_*` bits now in Android's clipboard, 0 for none.
+fn publish_to_android(label: &str, got: Vec<(String, Vec<u8>)>) -> u8 {
+    let mut parts = got.into_iter();
+    let (first_mime, first) = parts.next().unwrap();
+    if first_mime == PNG_MIME {
+        info!("clipboard: mirrored {} PNG to Android ({} bytes)", label, first.len());
+        crate::set_android_clipboard_png(&first);
+        return KIND_PNG;
+    }
+    // A broken HTML part just leaves the text alone.
+    let html = parts
+        .find(|(m, _)| m == HTML_MIME)
+        .and_then(|(_, b)| String::from_utf8(b).ok());
+    match String::from_utf8(first) {
         Ok(text) => {
             info!(
-                "clipboard: mirrored {} text to Android ({} bytes)",
-                pull.label,
-                text.len()
+                "clipboard: mirrored {} text to Android ({} bytes, html {:?})",
+                label,
+                text.len(),
+                html.as_ref().map(|h| h.len())
             );
-            crate::set_android_clipboard_text(&text);
-            true
+            crate::set_android_clipboard_text(&text, html.as_deref());
+            if html.is_some() { KIND_TEXT | KIND_HTML } else { KIND_TEXT }
         }
         Err(e) => {
-            warn!("clipboard: {} selection was not valid UTF-8: {}", pull.label, e);
-            false
+            warn!("clipboard: {} selection was not valid UTF-8: {}", label, e);
+            0
         }
     }
 }
 
 /// Make Android's clipboard the selection owner: payloadless, fetched at
 /// paste time. Any client owner gets `cancelled`.
-pub fn install_android_selection(state: &mut TawcState) {
-    state.selection_mirrored = false;
+pub fn install_android_selection(state: &mut TawcState, kinds: u8) {
+    state.selection_mirrored = 0;
     smithay::wayland::selection::data_device::set_data_device_selection(
         &state.display_handle,
         &state.seat,
-        text_mime_types(),
-        SelectionUserData::Android(next_android_selection_serial()),
+        android_mime_types(kinds),
+        SelectionUserData::Android(next_android_selection_serial(), kinds),
     );
     if let Some(xwm) = state.xwm.as_mut() {
         if let Err(e) = xwm.new_selection(
             smithay::wayland::selection::SelectionTarget::Clipboard,
-            Some(text_mime_types()),
+            Some(android_mime_types(kinds)),
         ) {
             warn!("clipboard: failed to notify XWayland of Android selection: {:?}", e);
         }
@@ -454,16 +607,22 @@ pub fn install_android_selection(state: &mut TawcState) {
 /// The counter counts paste requests routed through the Android fetch
 /// path — including Kotlin-side cache hits and failed fetches — not raw
 /// `getPrimaryClip()` reads.
-pub fn write_android_clipboard_to_fd(fd: OwnedFd) {
+pub fn write_android_clipboard_to_fd(fd: OwnedFd, mime_type: &str) {
     ANDROID_FETCHES_TOTAL.fetch_add(1, Ordering::Relaxed);
+    // Kotlin knows three kinds; every text alias reads the plain text.
+    let kind = match mime_type {
+        HTML_MIME | PNG_MIME => mime_type,
+        _ => "text/plain",
+    }
+    .to_string();
     if let Err(e) = std::thread::Builder::new()
         .name("clipboard-fetch-android".into())
         .spawn(move || {
-            let Some(text) = crate::fetch_android_clipboard_text() else {
-                warn!("clipboard: Android clipboard fetch failed; sending empty paste");
+            let Some(bytes) = crate::fetch_android_clipboard(&kind) else {
+                warn!("clipboard: Android clipboard fetch ({}) failed; sending empty paste", kind);
                 return;
             };
-            write_to_fd_with_deadline(fd, text.as_bytes());
+            write_to_fd_with_deadline(fd, &bytes);
         }) {
         error!("clipboard: failed to spawn android fetcher: {}", e);
     }
@@ -535,4 +694,30 @@ fn set_nonblocking(fd: i32) -> std::io::Result<()> {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(m: &[&str]) -> Vec<String> {
+        m.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn plan_takes_text_then_html_else_png() {
+        assert_eq!(pull_plan(&v(&["text/html", "text/plain;charset=utf-8", "image/png"])),
+            Some(v(&["text/plain;charset=utf-8", "text/html"])));
+        assert_eq!(pull_plan(&v(&["STRING"])), Some(v(&["STRING"])));
+        assert_eq!(pull_plan(&v(&["text/html", "image/png"])), Some(v(&["image/png"])));
+        assert_eq!(pull_plan(&v(&["text/html"])), None);
+    }
+
+    #[test]
+    fn android_offers_follow_kinds() {
+        assert_eq!(android_mime_types(KIND_TEXT), text_mime_types());
+        assert_eq!(android_mime_types(KIND_HTML).last().unwrap(), HTML_MIME);
+        assert_eq!(android_mime_types(KIND_PNG), v(&["image/png"]));
+        assert!(android_mime_types(0).is_empty());
+    }
 }

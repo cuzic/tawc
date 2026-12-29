@@ -385,15 +385,14 @@ fn start_xwayland(
                 xwayland_client_for_handler.clone(),
             ) {
                 Ok(mut wm) => {
-                    let android_clipboard_active = current_data_device_selection_userdata(&data.seat)
-                        .as_deref()
-                        .is_some_and(|user_data| {
-                            matches!(user_data, crate::clipboard::SelectionUserData::Android(_))
-                        });
-                    if android_clipboard_active {
+                    let android_clipboard_kinds = match current_data_device_selection_userdata(&data.seat).as_deref() {
+                        Some(crate::clipboard::SelectionUserData::Android(_, kinds)) => Some(*kinds),
+                        _ => None,
+                    };
+                    if let Some(kinds) = android_clipboard_kinds {
                         if let Err(e) = wm.new_selection(
                             SelectionTarget::Clipboard,
-                            Some(crate::clipboard::text_mime_types()),
+                            Some(crate::clipboard::android_mime_types(kinds)),
                         ) {
                             warn!(
                                 "clipboard: failed to notify XWayland of existing Android selection: {:?}",
@@ -771,11 +770,11 @@ impl XwmHandler for TawcState {
                 let android_owned = current_data_device_selection_userdata(&self.seat)
                     .as_deref()
                     .is_some_and(|user_data| {
-                        matches!(user_data, crate::clipboard::SelectionUserData::Android(_))
+                        matches!(user_data, crate::clipboard::SelectionUserData::Android(..))
                     });
                 if android_owned {
-                    if crate::clipboard::is_supported_text_mime(&mime_type) {
-                        crate::clipboard::write_android_clipboard_to_fd(fd);
+                    if crate::clipboard::is_supported_android_mime(&mime_type) {
+                        crate::clipboard::write_android_clipboard_to_fd(fd, &mime_type);
                     } else {
                         warn!("xwayland: refusing unsupported Android clipboard MIME {}", mime_type);
                     }
@@ -800,7 +799,7 @@ impl XwmHandler for TawcState {
     ) {
         match selection {
             SelectionTarget::Clipboard => {
-                self.selection_mirrored = false;
+                self.selection_mirrored = 0;
                 crate::clipboard::queue_selection_pull(
                     crate::clipboard::PullSource::X11,
                     &mime_types,

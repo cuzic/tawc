@@ -1001,8 +1001,9 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeOnAndroid
     _class: JClass,
     timestamp_ms: jlong,
     own_write: jboolean,
+    kinds: jni::sys::jint,
 ) {
-    clipboard::send_android_clip_available(timestamp_ms, own_write != 0);
+    clipboard::send_android_clip_available(timestamp_ms, own_write != 0, kinds as u8);
 }
 
 #[unsafe(no_mangle)]
@@ -1265,19 +1266,19 @@ pub fn update_ime_content_type_from_native(activity_id: &str, input_type: i32, i
 /// Reverse-JNI: the real Android clipboard read backing a paste of the
 /// compositor-owned Android selection. Runs on a clipboard-fetch thread,
 /// never the event loop (ClipboardManager is a binder proxy, safe off the
-/// main thread). `None` means no readable text clip: read denied (TAWC
-/// not focused), non-text clip, or over the size cap.
-pub fn fetch_android_clipboard_text() -> Option<String> {
-    with_native_bridge_result("fetchClipboardText", |env, class| {
+/// main thread). `mime` is text/plain, text/html or image/png; the bytes
+/// are UTF-8 for text. `None` means nothing readable: read denied (TAWC
+/// not focused), the clip has no such kind, or it is over the size cap.
+pub fn fetch_android_clipboard(mime: &str) -> Option<Vec<u8>> {
+    with_native_bridge_result("fetchClipboard", |env, class| {
+        let mime_jstr = env.new_string(mime)?;
         let result = env
-            .call_static_method(class, "fetchClipboardText", "()Ljava/lang/String;", &[])?
+            .call_static_method(class, "fetchClipboard", "(Ljava/lang/String;)[B", &[(&mime_jstr).into()])?
             .l()?;
         if result.is_null() {
             return Ok(None);
         }
-        let jstr = JString::from(result);
-        let text: String = env.get_string(&jstr)?.into();
-        Ok(Some(text))
+        Ok(Some(env.convert_byte_array(jni::objects::JByteArray::from(result))?))
     })
     .flatten()
 }
@@ -1295,15 +1296,29 @@ pub fn focused_terminal_tty() -> i32 {
 /// ClipboardManager. Kotlin's announce path tags the write with TAWC's
 /// own clip label so the resulting clipboard-changed announce doesn't
 /// replace the live Wayland owner with our own mirror.
-pub fn set_android_clipboard_text(text: &str) {
+pub fn set_android_clipboard_text(text: &str, html: Option<&str>) {
     with_native_bridge("onSetAndroidClipboardText", |env, class| {
         let text_jstr = env.new_string(text)?;
+        let html_obj = match html {
+            Some(h) => jni::objects::JObject::from(env.new_string(h)?),
+            None => jni::objects::JObject::null(),
+        };
         env.call_static_method(
             class,
             "onSetAndroidClipboardText",
-            "(Ljava/lang/String;)V",
-            &[(&text_jstr).into()],
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+            &[(&text_jstr).into(), (&html_obj).into()],
         )?;
+        Ok(())
+    });
+}
+
+/// Reverse-JNI: a client copied an image; Kotlin puts it in Android's
+/// clipboard as a content:// URI.
+pub fn set_android_clipboard_png(png: &[u8]) {
+    with_native_bridge("onSetAndroidClipboardPng", |env, class| {
+        let arr = env.byte_array_from_slice(png)?;
+        env.call_static_method(class, "onSetAndroidClipboardPng", "([B)V", &[(&arr).into()])?;
         Ok(())
     });
 }

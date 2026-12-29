@@ -893,7 +893,7 @@ pub fn run(
         let handle = &data.loop_handle();
 
         match evt {
-            ClipboardEvent::AndroidClipAvailable { ts, own_write } => {
+            ClipboardEvent::AndroidClipAvailable { ts, own_write, kinds } => {
                 // Skip echoes of our own Wayland→Android mirror and
                 // re-announces of an already-announced clip (focus syncs)
                 // — but only while some selection is live. With none
@@ -914,55 +914,13 @@ pub fn run(
                 // older client selection must not overwrite it later.
                 crate::clipboard::cancel_pull(handle, data);
                 data.last_announced_android_clip_ts = Some(ts);
-                crate::clipboard::install_android_selection(data);
+                crate::clipboard::install_android_selection(data, kinds);
                 if let Err(e) = data.display_handle.flush_clients() {
                     error!("flush_clients error after Android clipboard update: {}", e);
                 }
             }
-            ClipboardEvent::PullSelection { source, mime_type } => {
-                let (read_fd, write_fd) = match crate::clipboard::pipe() {
-                    Ok(fds) => fds,
-                    Err(e) => {
-                        log::warn!("clipboard: pipe failed for selection pull: {}", e);
-                        return;
-                    }
-                };
-                let requested = match source {
-                    crate::clipboard::PullSource::Wayland => {
-                        match smithay::wayland::selection::data_device::request_data_device_client_selection(
-                            &data.seat,
-                            mime_type,
-                            write_fd,
-                        ) {
-                            Ok(()) => {
-                                // Flush so the owner sees the send request
-                                // without waiting for a frame tick.
-                                if let Err(e) = data.display_handle.flush_clients() {
-                                    error!("flush_clients error after clipboard request: {}", e);
-                                }
-                                true
-                            }
-                            Err(e) => {
-                                log::warn!("clipboard: wayland selection request failed: {:?}", e);
-                                false
-                            }
-                        }
-                    }
-                    crate::clipboard::PullSource::X11 => match data.xwm.as_mut() {
-                        Some(xwm) => xwm
-                            .send_selection(
-                                smithay::wayland::selection::SelectionTarget::Clipboard,
-                                mime_type,
-                                write_fd,
-                            )
-                            .map_err(|e| log::warn!("clipboard: x11 selection request failed: {:?}", e))
-                            .is_ok(),
-                        None => false,
-                    },
-                };
-                if requested {
-                    crate::clipboard::start_pull(handle, data, read_fd, source);
-                }
+            ClipboardEvent::PullSelection { source, mimes } => {
+                crate::clipboard::request_pull(handle, data, source, mimes, Vec::new());
             }
         }
     })?;
@@ -1329,9 +1287,10 @@ fn check_idle(data: &mut TawcState) {
     // selection over: it gets `cancelled` and exits, and pastes are served
     // from Android. An unmirrored selection (non-text, over the cap) keeps
     // its owner, and with it the compositor — it is the only copy.
-    if clients > 0 && !xwayland_running && data.surface_count == 0 && data.selection_mirrored {
+    if clients > 0 && !xwayland_running && data.surface_count == 0 && data.selection_mirrored != 0 {
         info!("clipboard: taking over mirrored selection from surfaceless client");
-        crate::clipboard::install_android_selection(data);
+        let kinds = data.selection_mirrored;
+        crate::clipboard::install_android_selection(data, kinds);
     }
 
     // A reserved launch host waits for a client that may not have
