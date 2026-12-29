@@ -33,6 +33,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- Saya: Web NFC (SayaNfc), reader mode while a page scans or writes -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <!-- SessionService's opt-in "Keep awake" (CPU + Wi-Fi locks). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 

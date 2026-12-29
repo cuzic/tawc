@@ -102,7 +102,7 @@ object SayaBridge {
             if (out === stream) {
                 out = null
                 setPageFullscreen(false)
-                main.post { SayaLocation.unwatch() }
+                main.post { SayaLocation.unwatch(); SayaNfc.stop() }
             }
             conn.close()
         }
@@ -150,7 +150,8 @@ object SayaBridge {
         // answered later, when Android has a position or the share sheet closes
         val activity = window?.get()
         val later: ((android.content.Context, JSONObject, (Result<Any>) -> Unit) -> Unit)? = when (m.optString("op")) {
-            "geo.get" -> SayaLocation::get; "geo.watch" -> SayaLocation::watch; "share.send" -> SayaDevice::share; else -> null
+            "geo.get" -> SayaLocation::get; "geo.watch" -> SayaLocation::watch; "share.send" -> SayaDevice::share
+            "nfc.scan" -> SayaNfc::scan; "nfc.push" -> SayaNfc::push; "nfc.abort" -> SayaNfc::abort; else -> null
         }
         if (later != null && activity != null) return later(activity, m.optJSONObject("args") ?: JSONObject()) { r ->
             r.fold({ res.put("ok", true).put("result", it) }, { res.put("ok", false).put("error", it.message) })
