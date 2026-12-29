@@ -1,8 +1,11 @@
 package me.phie.tawc.saya
 
 import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -18,6 +21,8 @@ class SayaPickActivity : Activity() {
         private const val EXTRA_MIMES = "mimes"
         private const val EXTRA_CREATE = "create"
         private const val EXTRA_PERMS = "perms"
+        private const val EXTRA_SHARE = "share"
+        private const val EXTRA_TITLE = "title"
         private val waiting = ConcurrentHashMap<Int, (List<Uri>) -> Unit>()
         private val ids = AtomicInteger()
 
@@ -28,6 +33,10 @@ class SayaPickActivity : Activity() {
 
         /** Asks Android for [perms] over Chrome's window; [done] runs once, on the main thread, whatever the answer. */
         fun permit(context: Context, perms: Array<String>, done: () -> Unit) = start(context, { done() }) { it.putExtra(EXTRA_PERMS, perms) }
+
+        /** Shows Android's share sheet for [send]; [done] runs once, on the main thread: true when an app was chosen, false when the sheet was closed. */
+        fun share(context: Context, send: Intent, title: String?, done: (Boolean) -> Unit) =
+            start(context, { done(it.isNotEmpty()) }) { it.putExtra(EXTRA_SHARE, send).putExtra(EXTRA_TITLE, title) }
 
         private fun start(context: Context, done: (List<Uri>) -> Unit, extras: (Intent) -> Intent) {
             val id = ids.incrementAndGet()
@@ -43,12 +52,14 @@ class SayaPickActivity : Activity() {
     }
 
     private var id = 0
+    private var sharing: BroadcastReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         id = intent.getIntExtra(EXTRA_ID, 0)
         if (savedInstanceState != null) return // recreated: the picker's result still comes
         intent.getStringArrayExtra(EXTRA_PERMS)?.let { return requestPermissions(it, 2) }
+        @Suppress("DEPRECATION") intent.getParcelableExtra<Intent>(EXTRA_SHARE)?.let { return share(it) }
         val mimes = intent.getStringArrayExtra(EXTRA_MIMES).orEmpty()
         val create = intent.getStringExtra(EXTRA_CREATE)
         val pick = if (create != null) {
@@ -64,8 +75,22 @@ class SayaPickActivity : Activity() {
         runCatching { startActivityForResult(pick, 1) }.onFailure { finish() }
     }
 
+    // Android tells which app was chosen through an IntentSender; the sheet closing alone (any result) means none was
+    private fun share(send: Intent) {
+        val action = "$packageName.SHARED.$id"
+        sharing = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { waiting.remove(id)?.invoke(listOf(Uri.EMPTY)) }
+        }.also { androidx.core.content.ContextCompat.registerReceiver(this, it, IntentFilter(action), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED) }
+        val chosen = PendingIntent.getBroadcast(this, id, Intent(action).setPackage(packageName),
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        runCatching { startActivityForResult(Intent.createChooser(send, intent.getStringExtra(EXTRA_TITLE), chosen.intentSender), 1) }
+            .onFailure { finish() }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        // shortcut: the chosen app's broadcast may land just after the sheet closes; a second covers it, the sheet's own actions (copy) count as closed
+        if (sharing != null) return Handler(Looper.getMainLooper()).postDelayed({ finish() }, 1000).let {}
         val clip = data?.clipData
         val uris = when {
             resultCode != RESULT_OK -> emptyList()
@@ -83,6 +108,7 @@ class SayaPickActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        sharing?.let { unregisterReceiver(it) }
         // Chrome waits for an answer: never leave it without one
         if (isFinishing) waiting.remove(id)?.invoke(emptyList())
     }

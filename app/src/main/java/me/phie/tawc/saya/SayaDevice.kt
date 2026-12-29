@@ -15,7 +15,6 @@ import kotlin.math.roundToInt
 object SayaDevice {
     fun handle(op: String, args: JSONObject, activity: Activity?): Any {
         if (op == "geo.unwatch") return SayaLocation.unwatch().let { true }
-        if (op == "share.send") return share(activity ?: throw IllegalStateException("no Saya window"), args)
         if (op == "display.keepOn") {
             return keepOn(activity ?: throw IllegalStateException("no Saya window"), args.opt("value") as? Boolean)
         }
@@ -23,7 +22,7 @@ object SayaDevice {
         return when (op) {
             "display.brightness" -> brightness(activity ?: throw IllegalStateException("no Saya window"), value)
             "audio.volume" -> volume(activity ?: throw IllegalStateException("no Saya window"), value)
-            "geo.get", "geo.watch" -> throw IllegalStateException("no Saya window") // with one, SayaBridge answers it
+            "geo.get", "geo.watch", "share.send" -> throw IllegalStateException("no Saya window") // with one, SayaBridge answers it
             else -> throw IllegalArgumentException("unknown op: $op")
         }
     }
@@ -78,7 +77,8 @@ object SayaDevice {
     }
 
     // A page's navigator.share (title, text, url, files): Android's share sheet, text and url joined as Chrome on Android does.
-    private fun share(activity: Activity, args: JSONObject): Boolean {
+    /** The page's navigator.share: [done] gets true when an app was chosen, false when the sheet was closed. */
+    fun share(activity: android.content.Context, args: JSONObject, done: (Result<Boolean>) -> Unit) {
         val text = listOf("text", "url").mapNotNull { k -> args.optString(k).takeIf { it.isNotEmpty() } }.joinToString(" ")
         val uris = args.optJSONArray("files")?.let { sharedFiles(activity, it) }.orEmpty()
         val send = when (uris.size) {
@@ -95,12 +95,11 @@ object SayaDevice {
             send.clipData = android.content.ClipData.newRawUri(null, uris[0].first).apply { uris.drop(1).forEach { addItem(android.content.ClipData.Item(it.first)) } }
             send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        activity.startActivity(android.content.Intent.createChooser(send, args.optString("title").ifEmpty { null }))
-        return true
+        SayaPickActivity.share(activity, send, args.optString("title").ifEmpty { null }) { done(Result.success(it)) }
     }
 
     /** The page's files ({name, type, data: base64}) written under the cache (a day's kept), as content URIs and their types. */
-    private fun sharedFiles(activity: Activity, files: org.json.JSONArray): List<Pair<android.net.Uri, String>> {
+    private fun sharedFiles(activity: android.content.Context, files: org.json.JSONArray): List<Pair<android.net.Uri, String>> {
         val base = java.io.File(activity.cacheDir, "saya-share")
         val old = System.currentTimeMillis() - 24 * 3600_000L
         base.listFiles()?.filter { it.lastModified() < old }?.forEach { it.deleteRecursively() }

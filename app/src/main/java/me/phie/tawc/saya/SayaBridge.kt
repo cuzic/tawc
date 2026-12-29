@@ -147,10 +147,12 @@ object SayaBridge {
     /** An extension's request through the bridge (`callApp`): `{call, op, args}` → `{call, ok, result | error}`. */
     private fun answer(m: JSONObject) {
         val res = JSONObject().put("call", m.getInt("call"))
-        // answered later, when Android has a position
+        // answered later, when Android has a position or the share sheet closes
         val activity = window?.get()
-        val geo = when (m.optString("op")) { "geo.get" -> SayaLocation::get; "geo.watch" -> SayaLocation::watch; else -> null }
-        if (geo != null && activity != null) return geo(activity, m.optJSONObject("args") ?: JSONObject()) { r ->
+        val later: ((android.content.Context, JSONObject, (Result<Any>) -> Unit) -> Unit)? = when (m.optString("op")) {
+            "geo.get" -> SayaLocation::get; "geo.watch" -> SayaLocation::watch; "share.send" -> SayaDevice::share; else -> null
+        }
+        if (later != null && activity != null) return later(activity, m.optJSONObject("args") ?: JSONObject()) { r ->
             r.fold({ res.put("ok", true).put("result", it) }, { res.put("ok", false).put("error", it.message) })
             write(res)
         }
