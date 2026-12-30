@@ -35,8 +35,6 @@ object SayaCast {
     private val started = ConcurrentHashMap.newKeySet<String>()
     /** The open list's refresh: post it on the main thread when its receivers change. */
     @Volatile var onSinks: (() -> Unit)? = null; private set
-    /** The tab session being mirrored and its receiver's name, or null. */
-    @Volatile var mirroring: Pair<String, String>? = null; private set
 
     private val cdp get() = SayaCdp.chrome
 
@@ -44,7 +42,7 @@ object SayaCast {
         hook = app.resources.openRawResource(R.raw.saya_cast).bufferedReader().readText()
             .replace("SAYA_B", binding).replace("SAYA_R", back)
         cdp.onConnected {
-            parent.clear(); sinks.clear(); started.clear(); mirroring = null
+            parent.clear(); sinks.clear(); started.clear()
             // waitForDebuggerOnStart: a new tab waits until saya_cast.js is set for its first page
             cdp.send("Target.setAutoAttach", autoAttach("page"))
         }
@@ -70,7 +68,6 @@ object SayaCast {
             }
             "Target.detachedFromTarget" -> p.optString("sessionId").let {
                 parent.remove(it); sinks.remove(it); started.remove(it)
-                if (mirroring?.first == it) mirroring = null
             }
             // a new document has none of the bindings (without Runtime.enable); saya_cast.js takes it when it comes
             "Page.frameNavigated" -> if (session != null) cdp.send("Runtime.addBinding", JSONObject().put("name", binding), session)
@@ -112,45 +109,6 @@ object SayaCast {
                 }
             }
         }
-    }
-
-    /**
-     * Mirrors the tab on screen (the page whose document is visible: the extension's tab ids do not map to
-     * CDP targets) to a receiver chosen from the list. [said] gets a message for the user, on the main thread.
-     */
-    fun mirrorShownTab(said: (String) -> Unit) {
-        val tabs = parent.filterValues { it.isEmpty() }.keys
-        if (tabs.isEmpty()) return said("Chrome とつながっていません")
-        var found = false // replies all come on the reader thread
-        var left = tabs.size
-        for (s in tabs) cdp.send("Runtime.evaluate", JSONObject().put("expression", "document.visibilityState"), s) { r ->
-            left--
-            val visible = r.optJSONObject("result")?.optJSONObject("result")?.optString("value") == "visible"
-            if (!found && visible) { found = true; mirror(s, said) }
-            else if (!found && left == 0) main.post { said("表示中のタブが見つかりません") }
-        }
-    }
-
-    private fun mirror(tab: String, said: (String) -> Unit) {
-        // as for a site's Cast, a receiver that cannot mirror the tab would crash Chrome (cast_handler.cc); assumed none such: not checked on audio-only ones
-        cdp.send("Cast.enable", session = tab)
-        main.post {
-            choose("このタブのキャスト先", { sinks[tab].orEmpty() }) { name ->
-                if (name == null) { if (tab !in started) cdp.send("Cast.disable", session = tab); return@choose }
-                cdp.send("Cast.startTabMirroring", JSONObject().put("sinkName", name), tab) { r ->
-                    val err = r.optJSONObject("error")?.optString("message")
-                    if (err == null) { started += tab; mirroring = tab to name }
-                    main.post { said(if (err == null) "「$name」にキャストしています" else "キャストできませんでした: $err") }
-                }
-            }
-        }
-    }
-
-    // shortcut: a cast ended on the receiver's side still shows as mirroring until stopped here; watch Cast.sinksUpdated's session if that confuses
-    fun stopMirroring() {
-        val (tab, name) = mirroring ?: return
-        mirroring = null
-        cdp.send("Cast.stopCasting", JSONObject().put("sinkName", name), tab)
     }
 
     /**
