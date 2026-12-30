@@ -48,6 +48,7 @@ internal object SayaCastScreen {
     fun start(context: Context, name: String, host: String, port: Int, height: Int, remote: Boolean) = handler.post {
         if (active) return@post
         active = true
+        main.post { activity()?.castChanged() }
         val width = height * 16 / 9
         // shortcut: fixed, as tawc_cast's; upgrade with its congestion control.
         val bitRate = if (height > 720) 8_000_000 else 4_000_000
@@ -74,14 +75,15 @@ internal object SayaCastScreen {
     /** Stop casting, from the menu. */
     fun stop() = handler.post { if (active) stop("stopped") }
 
-    private fun cover(on: Boolean) = (SayaBridge.window?.get() as? me.phie.tawc.compositor.CompositorActivity)?.showRemoteCover(on)
+    private fun activity() = SayaBridge.window?.get() as? me.phie.tawc.compositor.CompositorActivity
+    private fun cover(on: Boolean) = activity()?.showRemoteCover(on)
 
     private fun stop(why: String) {
         Log.i(TAG, "cast: over: $why")
         active = false
         remote = false
         me.phie.tawc.audio.speakerTap = null
-        main.post { cover(false); turned?.let { (a, was) -> a.get()?.requestedOrientation = was }; turned = null }
+        main.post { cover(false); turned?.let { (a, was) -> a.get()?.requestedOrientation = was }; turned = null; activity()?.castChanged() }
         // Blocks while the receiver closes its app.
         Thread { NativeBridge.nativeCastStop() }.start()
     }

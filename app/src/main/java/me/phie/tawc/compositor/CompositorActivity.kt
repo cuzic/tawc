@@ -494,6 +494,9 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     private fun immersive() = compositorFullscreen ||
         (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && !me.phie.tawc.saya.SayaCastScreen.active)
 
+    /** A cast began or ended: [immersive] depends on it, and in landscape no turn re-asks. */
+    fun castChanged() { if (initialized) applyCompositorFullscreen(compositorFullscreen) }
+
     /** Also a keyboard cover folding away or back (`keyboardHidden`): re-ask,
      *  so the on-screen keyboard follows it ([physicalKeyboardInUse]). */
     override fun onConfigurationChanged(newConfig: Configuration) {
