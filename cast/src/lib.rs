@@ -1,5 +1,6 @@
 //! Cast Streaming sender for Saya: the app hands in H.264 access units
-//! (Annex B, from MediaCodec) and this mirrors them to one Cast receiver.
+//! (Annex B, from MediaCodec) and Opus packets, and this mirrors them to
+//! one Cast receiver.
 //! Protocol, auth and RTP are chromiacast's; this is only the session's life.
 
 use std::net::{IpAddr, SocketAddr};
@@ -28,6 +29,7 @@ pub struct Caster {
     app: CastApp,
     session: SenderSession,
     video: StreamHandle,
+    audio: Option<StreamHandle>,
     origin: Instant,
     key_wanted: Arc<AtomicBool>,
     ended: Arc<Mutex<Option<String>>>,
@@ -55,7 +57,7 @@ impl Caster {
             .thread_name("saya-cast")
             .enable_all()
             .build()?;
-        let (conn, app, session, video, key_wanted, ended) = rt.block_on(async {
+        let (conn, app, session, video, audio, key_wanted, ended) = rt.block_on(async {
             #[cfg(feature = "unverified")]
             let conn = if _unverified {
                 CastConnection::connect_address_unverified_for_testing(addr).await?
@@ -76,6 +78,14 @@ impl Caster {
                     resolutions: vec![Resolution::new(v.width, v.height)?],
                     target_delay: Duration::from_millis(400),
                 })
+                // What tawc-audio plays: 48 kHz stereo.
+                .audio(AudioStreamConfig {
+                    codec: AudioCodec::Opus,
+                    bit_rate: 128_000,
+                    sample_rate: 48_000,
+                    channels: 2,
+                    target_delay: Duration::from_millis(400),
+                })
                 .build()?;
             let answer = conn.exchange_offer(&offer, &app).await?;
             let bind: IpAddr = if addr.is_ipv6() { "::".parse()? } else { "0.0.0.0".parse()? };
@@ -83,6 +93,8 @@ impl Caster {
             let (session, mut events) =
                 SenderSession::start_address(&offer, &answer, addr, transport).await?;
             let video = session.video().ok_or("receiver rejected the video stream")?;
+            // A receiver without speakers may take the video alone.
+            let audio = session.audio();
             let key_wanted = Arc::new(AtomicBool::new(true));
             let ended = Arc::new(Mutex::new(None));
             let (k, e) = (key_wanted.clone(), ended.clone());
@@ -99,17 +111,31 @@ impl Caster {
                 }
                 end(&e, "stream closed".into());
             });
-            Ok((conn, app, session, video, key_wanted, ended))
+            Ok((conn, app, session, video, audio, key_wanted, ended))
         })?;
-        Ok(Self { rt, conn, app, session, video, origin: Instant::now(), key_wanted, ended })
+        Ok(Self { rt, conn, app, session, video, audio, origin: Instant::now(), key_wanted, ended })
     }
 
-    /// One complete access unit. `pts` is on the encoder's clock, starting
-    /// near zero; the first frame must be a key frame.
+    /// One complete access unit. `pts` counts from the moment `start`
+    /// returned, on the clock audio uses too; the first frame must be a key
+    /// frame.
     pub fn send_video(&self, data: &[u8], key: bool, pts: Duration) -> Result<(), Error> {
         let dep = if key { FrameDependency::KeyFrame } else { FrameDependency::Delta };
+        self.send(&self.video, dep, data, pts)
+    }
+
+    /// One Opus packet, `pts` as for video. Dropped when the receiver took
+    /// no audio.
+    pub fn send_audio(&self, data: &[u8], pts: Duration) -> Result<(), Error> {
+        match &self.audio {
+            Some(a) => self.send(a, FrameDependency::KeyFrame, data, pts),
+            None => Ok(()),
+        }
+    }
+
+    fn send(&self, stream: &StreamHandle, dep: FrameDependency, data: &[u8], pts: Duration) -> Result<(), Error> {
         let frame = EncodedFrame::new(dep, Bytes::copy_from_slice(data), pts, self.origin + pts);
-        match self.rt.block_on(self.video.send(frame)) {
+        match self.rt.block_on(stream.send(frame)) {
             Ok(_) => Ok(()),
             // The receiver fell behind: restart the chain from a key frame.
             Err(EnqueueError::ReachedIdSpanLimit) => {

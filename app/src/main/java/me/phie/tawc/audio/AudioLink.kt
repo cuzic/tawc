@@ -23,6 +23,9 @@ import kotlin.concurrent.thread
 import me.phie.tawc.saya.SayaCamera
 import me.phie.tawc.saya.SayaMic
 
+/** Also gets what the speaker plays (48 kHz stereo s16) while set, on the speaker's thread: casting (saya/SayaCastScreen.kt). */
+@Volatile internal var speakerTap: ((pcm: ByteArray, offset: Int, bytes: Int) -> Unit)? = null
+
 /**
  * The app's end of tawc-audio (audiobridge/, notes/audio.md): a socket
  * in the shared folder with one connection for the speaker, one for
@@ -208,6 +211,7 @@ internal class AudioLink(private val context: Context, private val file: File) {
                 when (c.op) {
                     PLAY -> {
                         c.timeoutMs = IDLE_PAUSE_MS
+                        speakerTap?.invoke(c.bytes, HEADER, n - HEADER)
                         playback.play(c.bytes, HEADER, n - HEADER, sentUs = c.a, margin = c.b, silent = c.c != 0)
                             ?.let { c.writeMessage(LEVEL, it.lowest, it.gaps, it.delayUs) }
                     }

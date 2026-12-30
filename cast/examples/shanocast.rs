@@ -4,6 +4,8 @@
 //! Set ALL_KEY=1 to make every frame a key frame: shanocast's ffmpeg parser
 //! chokes on openh264's tiny solid-colour P frames and stops acking after
 //! ~30 frames, while all-key runs the full 10 s with the colours switching.
+//! Opus silence (20 ms CELT frames) goes alongside, on the same clock,
+//! unless NO_AUDIO is set.
 use std::time::Duration;
 
 use openh264::encoder::{Encoder, FrameType};
@@ -25,6 +27,7 @@ fn main() -> Result<(), tawc_cast::Error> {
     let mut enc = Encoder::new()?;
     let tick = Duration::from_millis(33);
     let (mut sent, mut keys) = (0, 0);
+    let mut audio_at = Duration::ZERO;
     for i in 0..300u32 {
         if let Some(why) = c.ended() {
             return Err(format!("frame {i}: {why}").into());
@@ -40,6 +43,10 @@ fn main() -> Result<(), tawc_cast::Error> {
             _ => false,
         };
         c.send_video(&bs.to_vec(), key, tick * i).map_err(|e| format!("frame {i}: {e} ({:?})", c.ended()))?;
+        while std::env::var_os("NO_AUDIO").is_none() && audio_at < tick * (i + 1) {
+            c.send_audio(&[0xfc, 0xff, 0xfe], audio_at).map_err(|e| format!("audio: {e}"))?;
+            audio_at += Duration::from_millis(20);
+        }
         sent += 1;
         keys += key as u32;
         std::thread::sleep(tick);

@@ -31,3 +31,16 @@ class AccessUnitsTest {
         assertArrayEquals(byteArrayOf(1, 2, 3), u.out.copyOf(3))
     }
 }
+
+class SampleClockTest {
+    @Test
+    fun packetsFollowEachOtherAndStartOverAfterAPause() {
+        val c = SampleClock(48_000)
+        assertEquals(1_000_000L, c.next(1_000_000, 480))
+        // Came early or a bit late: right after the last, 10 ms on.
+        assertEquals(1_010_000L, c.next(1_005_000, 480))
+        assertEquals(1_020_000L, c.next(1_050_000, 480))
+        // A pause longer than 100 ms: the present.
+        assertEquals(2_000_000L, c.next(2_000_000, 480))
+    }
+}

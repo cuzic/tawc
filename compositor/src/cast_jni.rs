@@ -1,5 +1,5 @@
 //! JNI glue for "cast the Linux screen" (the `tawc_cast` crate): the app's
-//! MediaCodec hands H.264 access units here (saya/SayaCastScreen.kt).
+//! MediaCodecs hand H.264 access units and Opus packets here (saya/SayaCastScreen.kt).
 //! One cast per process. `nativeCastStart` blocks while it connects.
 
 use std::sync::Mutex;
@@ -65,6 +65,10 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastSend(
     key: jboolean,
     pts_us: jlong,
 ) -> jboolean {
+    send(env, data, size, |c, bytes| c.send_video(bytes, key == JNI_TRUE, Duration::from_micros(pts_us.max(0) as u64)))
+}
+
+fn send(env: JNIEnv, data: JByteArray, size: jint, f: impl FnOnce(&Caster, &[u8]) -> Result<(), tawc_cast::Error>) -> jboolean {
     let slot = CASTER.lock().unwrap();
     let Some(c) = slot.as_ref() else { return JNI_FALSE };
     if let Some(why) = c.ended() {
@@ -77,13 +81,25 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastSend(
     }
     // SAFETY: i8 and u8 have the same layout.
     let bytes = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len()) };
-    match c.send_video(bytes, key == JNI_TRUE, Duration::from_micros(pts_us.max(0) as u64)) {
+    match f(c, bytes) {
         Ok(()) => JNI_TRUE,
         Err(e) => {
             log::warn!("cast: send: {e}");
             JNI_FALSE
         }
     }
+}
+
+/// One Opus packet. False when the cast has ended or failed.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastSendAudio(
+    env: JNIEnv,
+    _class: JClass,
+    data: JByteArray,
+    size: jint,
+    pts_us: jlong,
+) -> jboolean {
+    send(env, data, size, |c, bytes| c.send_audio(bytes, Duration::from_micros(pts_us.max(0) as u64)))
 }
 
 /// True once after the receiver asked for a key frame.

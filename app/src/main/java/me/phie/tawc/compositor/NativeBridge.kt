@@ -391,6 +391,9 @@ object NativeBridge {
     /** One H.264 access unit (Annex B); false once the cast has ended. */
     external fun nativeCastSend(data: ByteArray, size: Int, key: Boolean, ptsUs: Long): Boolean
 
+    /** One Opus packet; false once the cast has ended. */
+    external fun nativeCastSendAudio(data: ByteArray, size: Int, ptsUs: Long): Boolean
+
     /** True once after the receiver asked for a key frame. */
     external fun nativeCastKeyRequest(): Boolean
 
