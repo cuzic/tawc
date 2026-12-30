@@ -1,0 +1,19 @@
+[package]
+name = "tawc_cast"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Saya: send encoded screen frames to a Chromecast (Cast Streaming, via chromiacast)"
+
+[features]
+# Only for the host test against a receiver double (shanocast); never in the app.
+unverified = ["chromiacast/dangerous-unverified"]
+
+[dependencies]
+chromiacast = "0.3.1"
+bytes = "1"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "sync", "macros"] }
+
+[dev-dependencies]
+openh264 = "0.6"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

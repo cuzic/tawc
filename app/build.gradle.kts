@@ -511,11 +511,13 @@ tawcAbis.forEach { abi ->
             "${rootProject.projectDir}/compositor/Cargo.lock",
             "${rootProject.projectDir}/compositor/build.rs",
             "${rootProject.projectDir}/remote/Cargo.toml",
+            "${rootProject.projectDir}/cast/Cargo.toml",
             "$tawcRoot/deps/deps.list",
             xkbStaticLib,
         )
         inputs.dir("${rootProject.projectDir}/compositor/src")
         inputs.dir("${rootProject.projectDir}/remote/src")
+        inputs.dir("${rootProject.projectDir}/cast/src")
         inputs.dir("${rootProject.projectDir}/compositor/protocols")
         inputs.dir("${rootProject.projectDir}/compositor/native")
         inputs.files(fileTree("$tawcRoot/compositor/deps/smithay") {

@@ -16,3 +16,4 @@ no in-tree source for it.
 | `zstd-jni.txt` | `com.github.luben:zstd-jni` | <https://github.com/luben/zstd-jni> `LICENSE` |
 | `hack.txt` | Hack v3.003 terminal font (`app/src/main/res/font/hack_regular.ttf`) | <https://github.com/source-foundry/Hack> `LICENSE.md` |
 | `rfc1751.txt` | RFC 1751 dictionary in `remote/src/sid/` | <https://www.rfc-editor.org/rfc/rfc1751> |
+| `openscreen.txt` | Cast root certificates in the `chromiacast` crate (`cast/`) | chromiacast `THIRD_PARTY_NOTICES.md` (Open Screen, BSD-3-Clause) |

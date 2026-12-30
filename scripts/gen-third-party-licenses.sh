@@ -100,6 +100,9 @@ CURATED_NATIVE = {
     "RFC 1751 dictionary": ("RFC 1751", "licenses/rfc1751.txt"),
     # Terminal font, checked in as app/src/main/res/font/hack_regular.ttf.
     "Hack font v3.003": ("MIT, Bitstream Vera", "licenses/hack.txt"),
+    # Cast root certificates compiled into chromiacast (cast/), whose notice
+    # lives in THIRD_PARTY_NOTICES.md, not a LICENSE* file.
+    "Open Screen (Cast root certificates)": ("BSD-3-Clause", "licenses/openscreen.txt"),
 }
 
 # Maven artifacts: licenses live in POM metadata, not files in the tree.
