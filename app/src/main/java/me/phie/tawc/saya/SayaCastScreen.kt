@@ -12,7 +12,7 @@ import me.phie.tawc.compositor.NativeBridge
 /**
  * The Linux windows cast to a Chromecast without Chrome, in 16:9: the
  * compositor sizes them to 1280x720 (logical) on a second output and draws
- * them into an H.264 encoder, what tawc-audio plays goes into an Opus one,
+ * them into an H.264 encoder, what tawc-audio plays goes into an AAC one,
  * and both go out over Cast Streaming; all of that is
  * compositor/src/cast_jni.rs. The phone shows the windows fit-scaled
  * meanwhile, and Saya turns landscape so the 16:9 picture fills it too; or,

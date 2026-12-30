@@ -1,5 +1,5 @@
 //! Cast Streaming sender for Saya: the app hands in H.264 access units
-//! (Annex B, from MediaCodec) and Opus packets, and this mirrors them to
+//! (Annex B, from MediaCodec) and AAC frames, and this mirrors them to
 //! one Cast receiver.
 //! Protocol, auth and RTP are chromiacast's; this is only the session's life.
 
@@ -71,6 +71,9 @@ impl Caster {
             }
             let app = conn.launch(APP_MIRRORING).await?;
             log::info!("cast: launched {app:?}");
+            if let Ok(st) = conn.status().await {
+                log::info!("cast: receiver volume {:?}, muted {:?}", st.volume_level(), st.is_muted());
+            }
             let offer = Offer::builder()
                 .video(VideoStreamConfig {
                     codec: VideoCodec::H264,
@@ -81,7 +84,7 @@ impl Caster {
                 })
                 // What tawc-audio plays: 48 kHz stereo.
                 .audio(AudioStreamConfig {
-                    codec: AudioCodec::Opus,
+                    codec: AudioCodec::Aac,
                     bit_rate: 128_000,
                     sample_rate: 48_000,
                     channels: 2,
@@ -134,7 +137,7 @@ impl Caster {
         self.send(&self.video, dep, data, pts)
     }
 
-    /// One Opus packet, `pts` as for video. Dropped when the receiver took
+    /// One AAC frame, `pts` as for video. Dropped when the receiver took
     /// no audio.
     pub fn send_audio(&self, data: &[u8], pts: Duration) -> Result<(), Error> {
         match &self.audio {

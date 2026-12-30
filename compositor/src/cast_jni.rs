@@ -1,7 +1,7 @@
 //! JNI glue for "cast the Linux screen" (the `tawc_cast` crate). The
 //! compositor draws into an H.264 encoder's input Surface (AMediaCodec, here)
 //! and a thread sends its access units; what tawc-audio plays comes in as PCM
-//! (`nativeCastFeed`) and goes out as Opus. The app (saya/SayaCastScreen.kt)
+//! (`nativeCastFeed`) and goes out as AAC. The app (saya/SayaCastScreen.kt)
 //! only starts, stops and hears when the cast ended by itself (`castEnded`).
 //! One cast per process. `nativeCastStart` blocks while it connects.
 
@@ -33,7 +33,7 @@ struct Session {
     /// Stops the video encoder's thread.
     halt: Arc<AtomicBool>,
     pump: JoinHandle<()>,
-    /// None when there is no Opus encoder: video only.
+    /// None when there is no AAC encoder: video only.
     audio: Option<Audio>,
 }
 
@@ -204,7 +204,9 @@ fn connect(host: String, port: jint, v: Video) -> Result<Session, CastError> {
             return Err(CastError::Encoder(e.to_string()));
         }
     };
-    let audio = encoder("audio/opus", |f| {
+    // AAC as Android's own cast sends it: a Dongle R 4K played Opus far quieter.
+    let audio = encoder("audio/mp4a-latm", |f| {
+        f.set_i32("aac-profile", 2); // LC
         f.set_i32("sample-rate", AUDIO_RATE);
         f.set_i32("channel-count", 2);
         f.set_i32("bitrate", 128_000);

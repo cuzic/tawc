@@ -395,7 +395,7 @@ object NativeBridge {
      *  (`nativeOnPointerEvent` kind 3). */
     external fun nativeCastRemote(on: Boolean)
 
-    /** What the speaker plays (48 kHz stereo 16-bit PCM), for the cast's Opus. */
+    /** What the speaker plays (48 kHz stereo 16-bit PCM), for the cast's AAC. */
     external fun nativeCastFeed(pcm: ByteArray, offset: Int, bytes: Int)
 
     /** Show [activityId]'s windows [zoom] times, their origin at ([x], [y]) view pixels; touch follows. */
