@@ -497,6 +497,23 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeRegisterA
     });
 }
 
+/// Saya's pinch mode: show this host's windows `zoom` times, their origin at
+/// physical (x, y). Touch goes through the same transform.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeSetView(
+    mut env: JNIEnv,
+    _class: JClass,
+    activity_id: JString,
+    zoom: f32,
+    x: f32,
+    y: f32,
+) {
+    let activity_id = jstring_to_id(&mut env, activity_id);
+    if zoom.is_finite() && zoom > 0.0 && x.is_finite() && y.is_finite() {
+        host::send_surface_event(SurfaceEvent::View { activity_id, zoom: zoom as f64, x: x as f64, y: y as f64 });
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeOnActivitySurfaceChanged(
     mut env: JNIEnv,

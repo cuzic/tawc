@@ -1528,6 +1528,16 @@ fn handle_surface_event(
             Some(cast) => cast.scale = OutputScale::new(scale),
             None => apply_output_scale(data, OutputScale::new(scale)),
         },
+        SurfaceEvent::View { activity_id, zoom, x, y } => {
+            let scale = data.output_scale;
+            if let Some(host) = data.hosts.get_mut(&activity_id) {
+                host.view = crate::placement::Placement {
+                    offset: (scale.logical_coord(x), scale.logical_coord(y)).into(),
+                    scale: zoom,
+                };
+                data.needs_render = true;
+            }
+        }
         SurfaceEvent::Cast { native_window, width, height, response } => {
             let _ = response.send(set_cast(data, native_window as *mut c_void, width, height));
         }

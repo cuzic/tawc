@@ -79,11 +79,15 @@ class SayaBar(context: Context) : LinearLayout(context) {
                 (if (t.optBoolean("active")) "● " else "") + t.optString("title").ifBlank { t.optString("url") }
             } + "＋ 新しいタブ" + "お気に入り…" + "ログイン情報を入れる…" + "拡張…" + "起動時に開くもの…" + "ホーム画面に追加…" + "ターミナル" + "Android のフォルダ…" + "ダウンロード" + "アプリで開く" + "Chrome にログイン（パスキー）" + "画面をキャスト（Android）…" +
                 (if (SayaCast.mirroring != null) "キャストを止める" else "このタブをキャスト…") +
-                (if (SayaCastScreen.active) "Linux の画面のキャストを止める" else "Linux の画面をキャスト…")
+                (if (SayaCastScreen.active) "Linux の画面のキャストを止める" else "Linux の画面をキャスト…") +
+                (if (SayaZoom.on) "拡大・移動を終える" else "画面を拡大・移動する")
             val dialog = AlertDialog.Builder(context)
                 .setTitle("タブ（長押しで閉じる）")
                 .setItems(labels.toTypedArray()) { _, which ->
-                    if (which == items.size + 13) {
+                    if (which == items.size + 14) {
+                        SayaZoom.on = !SayaZoom.on
+                        if (SayaZoom.on) android.widget.Toast.makeText(context, "2 本指で拡大縮小、1 本指で移動、ダブルタップで元の大きさ。終えるときはもう一度メニューから", android.widget.Toast.LENGTH_LONG).show()
+                    } else if (which == items.size + 13) {
                         if (SayaCastScreen.active) SayaCastScreen.stop() else SayaCastFind.pick(context)
                     } else if (which == items.size + 12) {
                         if (SayaCast.mirroring != null) SayaCast.stopMirroring()

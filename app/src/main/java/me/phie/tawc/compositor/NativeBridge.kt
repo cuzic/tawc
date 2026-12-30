@@ -400,6 +400,9 @@ object NativeBridge {
     /** Draw the Linux windows into [surface], [width]x[height] (1280x720 logical); null stops. Blocks until done; false when nothing will be drawn. */
     external fun nativeCastSurface(surface: android.view.Surface?, width: Int, height: Int): Boolean
 
+    /** Show [activityId]'s windows [zoom] times, their origin at ([x], [y]) view pixels; touch follows. */
+    external fun nativeSetView(activityId: String, zoom: Float, x: Float, y: Float)
+
     /** Stop casting. Blocks; idempotent. */
     external fun nativeCastStop()
 

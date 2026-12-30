@@ -697,7 +697,7 @@ pub fn render_frame(
     // Front to back, as `draw_render_elements` expects.
     let mut elements: Vec<TawcRenderElement> = Vec::new();
     if let Some(space) = state.desktop.host_space(windows_of) {
-        let layout = Layout::new(space, Size::from(host.logical_size));
+        let layout = Layout::new(space, Size::from(host.logical_size)).viewed(host.view);
         for (i, entry) in layout.entries.iter().enumerate().rev() {
             let placement = entry.placement;
             let location = placement.offset.to_physical(scale.fractional()).to_i32_round();

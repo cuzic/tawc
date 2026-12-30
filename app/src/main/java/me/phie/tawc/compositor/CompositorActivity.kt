@@ -172,7 +172,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         surfaceView.isFocusable = true
         surfaceView.isFocusableInTouchMode = true
         surfaceView.requestFocus()
-        surfaceView.setOnTouchListener { _, event -> dispatchTouchToCompositor(event) }
+        surfaceView.setOnTouchListener { v, event -> me.phie.tawc.saya.SayaZoom.onTouch(v, activityId, event) || dispatchTouchToCompositor(event) }
         applyCompositorFullscreen(NativeBridge.fullscreenForActivity(activityId))
         getSystemService(DisplayManager::class.java)
             .registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))

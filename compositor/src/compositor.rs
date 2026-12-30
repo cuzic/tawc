@@ -984,7 +984,8 @@ impl TawcState {
     pub fn host_layout(&self, host_id: &ActivityId) -> Option<crate::placement::Layout> {
         let size = self.host_logical_size(host_id)?;
         let space = self.desktop.host_space(host_id)?;
-        Some(crate::placement::Layout::new(space, size.into()))
+        let view = self.hosts.get(host_id)?.view;
+        Some(crate::placement::Layout::new(space, size.into()).viewed(view))
     }
 
     /// Current placement of `window` on its host.

@@ -61,6 +61,10 @@ pub struct OutputHost {
     /// mirrored into xdg_toplevel state: false means Maximized, true means
     /// Fullscreen.
     pub fullscreen: bool,
+
+    /// The user's zoom and pan over this host's windows (Saya's pinch
+    /// mode), applied after their placements; identity by default.
+    pub view: crate::placement::Placement,
 }
 
 // SAFETY: `native_window` is a raw `ANativeWindow*` (refcount is
@@ -83,6 +87,7 @@ impl OutputHost {
             logical_size: scale.logical_size(w, h),
             foreground: false,
             fullscreen: false,
+            view: crate::placement::Placement::IDENTITY,
         }
     }
 
@@ -231,6 +236,8 @@ pub enum SurfaceEvent {
         height: i32,
         response: mpsc::Sender<bool>,
     },
+    /// Zoom `zoom` with the windows' origin at physical (x, y) on this host.
+    View { activity_id: ActivityId, zoom: f64, x: f64, y: f64 },
     /// Test hook: ask every attached client window to close.
     CloseAllClientsForTest { response: mpsc::Sender<usize> },
 }

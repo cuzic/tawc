@@ -114,6 +114,14 @@ impl Layout {
         Self { entries, scrim_below }
     }
 
+    /// Every placement seen through `view` (a host's zoom and pan).
+    pub fn viewed(mut self, view: Placement) -> Self {
+        for e in &mut self.entries {
+            e.placement = Placement { offset: view.to_screen(e.placement.offset), scale: e.placement.scale * view.scale };
+        }
+        self
+    }
+
     pub fn placement_of(&self, window: &Window) -> Option<Placement> {
         self.entries.iter().find(|e| &e.window == window).map(|e| e.placement)
     }
