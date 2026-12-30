@@ -1523,11 +1523,9 @@ fn handle_surface_event(
             }
             data.sync_desktop_hosts();
         }
-        SurfaceEvent::OutputScaleChanged { scale } => match data.cast.as_mut() {
-            // Put back when the cast ends.
-            Some(cast) => cast.scale = OutputScale::new(scale),
-            None => apply_output_scale(data, OutputScale::new(scale)),
-        },
+        SurfaceEvent::OutputScaleChanged { scale } => {
+            apply_output_scale(data, OutputScale::new(scale));
+        }
         SurfaceEvent::View { activity_id, zoom, x, y } => {
             let scale = data.output_scale;
             if let Some(host) = data.hosts.get_mut(&activity_id) {
@@ -1601,26 +1599,45 @@ fn handle_surface_event(
 /// The cast's logical height: pages lay out at 1280x720 whatever its resolution.
 const CAST_LOGICAL_HEIGHT: f64 = 720.0;
 
-/// Start casting into `native_window` (owned), or stop with null. While
-/// casting the output scale makes the cast's size 1280x720 logical, so
-/// clients draw at its resolution; the old scale comes back after.
+/// Start casting into `native_window` (owned), or stop with null. The cast
+/// is a second wl_output whose scale makes its size 1280x720 logical, so
+/// clients draw at its resolution; the phone's output keeps its own scale.
 fn set_cast(state: &mut TawcState, native_window: *mut c_void, width: i32, height: i32) -> bool {
-    let old = state.cast.take();
-    let back = old.as_ref().map_or(state.output_scale, |c| c.scale);
-    drop(old);
-    let scale = if native_window.is_null() {
-        back
-    } else {
+    if let Some(old) = state.cast.take() {
+        state.desktop.sync_hosts(&state.hosts, &[&state.output], Some(&old.output));
+        state.display_handle.remove_global::<TawcState>(old.global);
+    }
+    if !native_window.is_null() {
         let scale = OutputScale::new(height as f64 / CAST_LOGICAL_HEIGHT);
         let mut host = OutputHost::new("cast".into(), native_window, width, height, scale);
         if let Some(render) = state.render.get() {
             render.attach_host_surface(&mut host);
         }
-        state.cast = Some(crate::host::Cast { host, scale: back });
-        scale
-    };
-    apply_output_scale(state, scale);
-    // apply_output_scale skips an unchanged scale; the sizes changed anyway.
+        let output = smithay::output::Output::new(
+            "tawc-cast".into(),
+            smithay::output::PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: smithay::output::Subpixel::Unknown,
+                make: "tawc".into(),
+                model: "Cast".into(),
+                serial_number: String::new(),
+            },
+        );
+        let mode = smithay::output::Mode { size: (width, height).into(), refresh: 30_000 };
+        output.change_current_state(
+            Some(mode),
+            Some(smithay::utils::Transform::Normal),
+            Some(scale.smithay_scale()),
+            Some((0, 0).into()),
+        );
+        output.set_preferred(mode);
+        let global = output.create_global::<TawcState>(&state.display_handle);
+        state.cast = Some(crate::host::Cast { host, output, global });
+    }
+    state.sync_desktop_hosts();
+    for surface in live_surfaces(state) {
+        state.send_surface_scale(&surface);
+    }
     reconfigure_all_toplevels(state);
     state.needs_render = true;
     info!("cast: {}x{}", width, height);

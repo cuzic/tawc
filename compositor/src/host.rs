@@ -65,6 +65,9 @@ pub struct OutputHost {
     /// The user's zoom and pan over this host's windows (Saya's pinch
     /// mode), applied after their placements; identity by default.
     pub view: crate::placement::Placement,
+
+    /// Physical pixels per logical pixel on this host.
+    pub scale: OutputScale,
 }
 
 // SAFETY: `native_window` is a raw `ANativeWindow*` (refcount is
@@ -88,6 +91,7 @@ impl OutputHost {
             foreground: false,
             fullscreen: false,
             view: crate::placement::Placement::IDENTITY,
+            scale,
         }
     }
 
@@ -106,6 +110,7 @@ impl OutputHost {
         self.native_window = native_window;
         self.physical_size = Size::from((w, h));
         self.logical_size = scale.logical_size(w, h);
+        self.scale = scale;
     }
 
     /// Forget the Surface (Activity backgrounded / surface destroyed).
@@ -122,10 +127,12 @@ impl OutputHost {
     pub fn update_size(&mut self, w: i32, h: i32, scale: OutputScale) {
         self.physical_size = Size::from((w, h));
         self.logical_size = scale.logical_size(w, h);
+        self.scale = scale;
     }
 
     pub fn update_scale(&mut self, scale: OutputScale) {
         self.logical_size = scale.logical_size(self.physical_size.w, self.physical_size.h);
+        self.scale = scale;
     }
 }
 
@@ -143,12 +150,15 @@ impl Drop for OutputHost {
 }
 
 /// "Linux の画面をキャスト": the H.264 encoder's input Surface (cast_jni.rs) as
-/// a second render target. While it lives, toplevels are sized to it and the
-/// visible host's windows are drawn into it after each of that host's frames;
-/// the phone shows them fit-scaled. `scale` is the output scale to put back.
+/// a second output, advertised as its own wl_output (1280x720 logical at its
+/// own scale) and mapped on the visible host's space. While it lives,
+/// toplevels are sized to it and get its scale, and the visible host's
+/// windows are drawn into it after each of that host's frames; the phone
+/// shows them fit-scaled at its own scale.
 pub struct Cast {
     pub host: OutputHost,
-    pub scale: OutputScale,
+    pub output: smithay::output::Output,
+    pub global: smithay::reexports::wayland_server::backend::GlobalId,
 }
 
 // ---------------------------------------------------------------------------

@@ -632,7 +632,8 @@ impl TawcState {
     /// Runtime scale changes can reuse this over every live surface before
     /// reconfiguring toplevels.
     pub fn send_surface_scale(&self, surface: &WlSurface) {
-        let scale = self.output_scale;
+        // Every toplevel is on the cast while there is one (configure_toplevel_for_host).
+        let scale = self.cast.as_ref().map_or(self.output_scale, |c| c.host.scale);
         compositor::with_states(surface, |data| {
             compositor::send_surface_state(
                 surface,
@@ -760,8 +761,9 @@ impl TawcState {
     }
 
     pub fn sync_desktop_hosts(&mut self) {
-        self.desktop
-            .sync_hosts(&self.hosts, &self.output);
+        let cast = self.cast.as_ref().map(|c| &c.output);
+        let outputs: Vec<_> = std::iter::once(&self.output).chain(cast).collect();
+        self.desktop.sync_hosts(&self.hosts, &outputs, None);
     }
 
     pub fn attached_buffer_counts(&self) -> (usize, usize) {

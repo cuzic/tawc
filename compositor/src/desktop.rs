@@ -260,15 +260,22 @@ impl DesktopRegistry {
         })
     }
 
-    pub fn sync_hosts(&mut self, hosts: &HashMap<ActivityId, OutputHost>, output: &Output) {
+    /// Maps `outputs` (the phone's, then the cast's) on the visible host's
+    /// space only; `gone` (a cast output that ended) on none.
+    pub fn sync_hosts(&mut self, hosts: &HashMap<ActivityId, OutputHost>, outputs: &[&Output], gone: Option<&Output>) {
         let mut assigned_hosts = HashSet::new();
         assigned_hosts.extend(self.surface_to_host.values().cloned());
         let visible_host = self.visible_host_id(hosts);
         for host_id in hosts.keys().chain(assigned_hosts.iter()) {
             let space = self.host_spaces.entry(host_id.clone()).or_default();
-            if visible_host.as_ref() == Some(host_id) {
-                space.map_output(output, (0, 0));
-            } else {
+            for output in outputs {
+                if visible_host.as_ref() == Some(host_id) {
+                    space.map_output(output, (0, 0));
+                } else {
+                    space.unmap_output(output);
+                }
+            }
+            if let Some(output) = gone {
                 space.unmap_output(output);
             }
             space.refresh();
