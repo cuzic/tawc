@@ -33,7 +33,8 @@ object SayaCast {
     private val sinks = ConcurrentHashMap<String, List<String>>()
     /** Tabs where a cast was started: Cast.disable would end it. */
     private val started = ConcurrentHashMap.newKeySet<String>()
-    @Volatile private var onSinks: (() -> Unit)? = null
+    /** The open list's refresh: post it on the main thread when its receivers change. */
+    @Volatile var onSinks: (() -> Unit)? = null; private set
     /** The tab session being mirrored and its receiver's name, or null. */
     @Volatile var mirroring: Pair<String, String>? = null; private set
 
@@ -101,7 +102,7 @@ object SayaCast {
         // So Chrome looks the URL up from now on, and the list waits a moment for the answers
         cdp.send("Cast.enable", JSONObject().put("presentationUrl", urls.getString(0)), tab)
         main.post {
-            choose("キャスト先", tab) { name ->
+            choose("キャスト先", { sinks[tab].orEmpty() }) { name ->
                 if (name == null) {
                     if (tab !in started) cdp.send("Cast.disable", session = tab)
                     resume(false)
@@ -134,7 +135,7 @@ object SayaCast {
         // as for a site's Cast, a receiver that cannot mirror the tab would crash Chrome (cast_handler.cc); assumed none such: not checked on audio-only ones
         cdp.send("Cast.enable", session = tab)
         main.post {
-            choose("このタブのキャスト先", tab) { name ->
+            choose("このタブのキャスト先", { sinks[tab].orEmpty() }) { name ->
                 if (name == null) { if (tab !in started) cdp.send("Cast.disable", session = tab); return@choose }
                 cdp.send("Cast.startTabMirroring", JSONObject().put("sinkName", name), tab) { r ->
                     val err = r.optJSONObject("error")?.optString("message")
@@ -153,10 +154,11 @@ object SayaCast {
     }
 
     /**
-     * The list of receivers Chrome finds for [tab] (Cast.enable sent), kept up to date while it is open.
+     * The list of receivers in [current] (Chrome's for a tab once Cast.enable is sent), kept up to date while it
+     * is open: [current] is read again when [onSinks] runs. Nothing is listed for [settle] ms.
      * [done] runs once on the main thread: a receiver's name, or null when closed.
      */
-    fun choose(title: String, tab: String, done: (String?) -> Unit) {
+    fun choose(title: String, current: () -> List<String>, settle: Long = 1500, done: (String?) -> Unit) {
         val activity: Activity = SayaBridge.window?.get()?.takeUnless { it.isFinishing } ?: return done(null)
         val opened = SystemClock.elapsedRealtime()
         val names = mutableListOf<String>()
@@ -172,7 +174,7 @@ object SayaCast {
         fun refresh() {
             if (answered) return
             // shortcut: a fixed wait for Chrome's answers on the URL; a slow receiver can still be listed too early
-            val now = if (SystemClock.elapsedRealtime() - opened < 1500) emptyList() else sinks[tab].orEmpty()
+            val now = if (SystemClock.elapsedRealtime() - opened < settle) emptyList() else current()
             if (now != names) { names.clear(); names += now; adapter.notifyDataSetChanged() }
             dialog.setTitle(if (names.isEmpty() && SystemClock.elapsedRealtime() - opened > 5000) "受信機が見つかりません" else if (names.isEmpty()) "受信機を探しています…" else title)
         }

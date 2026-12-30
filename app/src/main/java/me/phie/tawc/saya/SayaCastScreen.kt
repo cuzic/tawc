@@ -268,4 +268,5 @@ class SayaCastService : SayaScreenService() {
     override val id = 0x5a5d
     override val title = "画面をキャストしています"
     override fun projected(data: Intent?) = SayaCastScreen.projected(this, data)
+    override val stop: (() -> Unit)? = { SayaCastScreen.stop() }
 }
