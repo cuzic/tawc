@@ -59,6 +59,8 @@ class TawcApplication : Application() {
                 me.phie.tawc.saya.SayaBridge.start(appPaths.shareDir)
                 me.phie.tawc.saya.SayaPortal.init(this)
                 me.phie.tawc.saya.SayaCdp.init(this)
+                me.phie.tawc.saya.SayaCast.init(this)
+                me.phie.tawc.saya.SayaCdp.chrome.start()
                 // Unlink the single shared ando socket older versions
                 // bound here (before ando went per-distro).
                 appPaths.legacyAndoSocket.delete()

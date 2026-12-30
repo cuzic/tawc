@@ -105,12 +105,12 @@ class SayaCdp(private val tmp: File) {
     companion object {
         private const val TAG = "saya"
 
-        /** The one for Saya's Chrome (started with the app). */
+        /** The one for Saya's Chrome. Its users add their handlers, then [start] it. */
         lateinit var chrome: SayaCdp
             private set
 
         fun init(app: Context) {
-            chrome = SayaCdp(File(InstallationStore(app).rootfsDir(SayaWelcomeActivity.INSTALL_ID), "tmp")).also { it.start() }
+            chrome = SayaCdp(File(InstallationStore(app).rootfsDir(SayaWelcomeActivity.INSTALL_ID), "tmp"))
         }
 
         const val IN = "saya-cdp.in"
