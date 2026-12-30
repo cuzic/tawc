@@ -378,3 +378,10 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastFeed(
 pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastStop(_env: JNIEnv, _class: JClass) {
     stop();
 }
+
+/// Remote-control mode on or off for the cast that is on: the TV is the
+/// screen and the phone a touchpad (host.rs's `Cast::remote`).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastRemote(_env: JNIEnv, _class: JClass, on: bool) {
+    crate::host::send_surface_event(crate::host::SurfaceEvent::CastRemote { on });
+}

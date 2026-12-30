@@ -69,6 +69,9 @@ pub enum PointerAxisSource {
 /// downward and `v120_*` is in 1/120ths of a detent.
 pub enum PointerEvent {
     Motion { x: f32, y: f32, time: u32, activity_id: ActivityId },
+    /// The phone as a touchpad in remote-control mode: moved by (dx, dy)
+    /// physical pixels of the phone.
+    Relative { dx: f32, dy: f32, time: u32, activity_id: ActivityId },
     Button { code: u32, pressed: bool, time: u32, activity_id: ActivityId },
     Axis {
         dx: f64,

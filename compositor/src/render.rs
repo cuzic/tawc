@@ -35,7 +35,7 @@ use smithay::utils::user_data::UserDataMap;
 use smithay::utils::Monotonic;
 use smithay::wayland::presentation::Refresh;
 use wayland_protocols::wp::presentation_time::server::wp_presentation_feedback;
-use smithay::utils::{Buffer as BufferCoord, Physical, Rectangle, Scale, Size, Transform};
+use smithay::utils::{Buffer as BufferCoord, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
 use crate::compositor::TawcState;
 use crate::egl_android::AndroidNativeSurface;
@@ -672,6 +672,27 @@ fn draw_elements(
     Ok(())
 }
 
+/// The cursor drawn into the cast in remote mode, as one solid rectangle
+/// per run of its sprite's rows, at whole physical pixels per sprite pixel.
+fn cursor_elements<'a>(
+    at: Point<f64, Logical>,
+    sprite: crate::cursor::Sprite,
+    scale: OutputScale,
+) -> impl Iterator<Item = TawcRenderElement<'a>> {
+    let px = scale.fractional().round().max(1.0) as i32;
+    let origin = at.to_physical(scale.fractional()).to_i32_round::<i32>()
+        - Point::from((sprite.hotspot.0 * px, sprite.hotspot.1 * px));
+    crate::cursor::runs(sprite.rows).map(move |(x, y, len, black)| {
+        TawcRenderElement::Solid(SolidColorRenderElement::new(
+            RenderElementId::new(),
+            Rectangle::new(origin + Point::from((x * px, y * px)), Size::from((len * px, px))),
+            CommitCounter::default(),
+            if black { Color32F::new(0.0, 0.0, 0.0, 1.0) } else { Color32F::new(1.0, 1.0, 1.0, 1.0) },
+            RenderElementKind::Unspecified,
+        ))
+    })
+}
+
 /// Render one frame for the active desktop host: bind that host's EGL surface,
 /// clear, draw each window at its placement (with a scrim under the topmost
 /// dialog), and swap. Caller skips hosts whose `egl_surface` is `None`.
@@ -679,6 +700,7 @@ pub fn render_frame(
     state: &mut TawcState,
     host: &mut OutputHost,
     windows_of: &ActivityId,
+    cursor: Option<(Point<f64, Logical>, crate::cursor::Sprite)>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let egl_surface = host
         .egl_surface
@@ -696,6 +718,9 @@ pub fn render_frame(
     let tint_enabled = TINT_BUFFERS_BY_TYPE.load(Ordering::Relaxed);
     // Front to back, as `draw_render_elements` expects.
     let mut elements: Vec<TawcRenderElement> = Vec::new();
+    if let Some((at, sprite)) = cursor {
+        elements.extend(cursor_elements(at, sprite, scale));
+    }
     if let Some(space) = state.desktop.host_space(windows_of) {
         let layout = Layout::new(space, Size::from(host.logical_size)).viewed(host.view);
         for (i, entry) in layout.entries.iter().enumerate().rev() {

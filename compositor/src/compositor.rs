@@ -521,7 +521,7 @@ impl TawcState {
     /// the `PointerHandle`, dropping focus and any live grab. Call this
     /// after changing either reason; it acts only on the 0↔1 transition.
     pub fn sync_pointer_capability(&mut self) {
-        let wanted = self.mouse_attached || self.pointer_emulation.wants_pointer();
+        let wanted = self.mouse_attached || self.pointer_emulation.wants_pointer() || self.remote_cast().is_some();
         let present = self.seat.get_pointer().is_some();
         if wanted == present {
             return;
@@ -984,10 +984,19 @@ impl TawcState {
 
     /// Placement of every window on `host_id`, if the host has a size.
     pub fn host_layout(&self, host_id: &ActivityId) -> Option<crate::placement::Layout> {
-        let size = self.host_logical_size(host_id)?;
+        let mut size = self.host_logical_size(host_id)?;
         let space = self.desktop.host_space(host_id)?;
-        let view = self.hosts.get(host_id)?.view;
+        let mut view = self.hosts.get(host_id)?.view;
+        // The cast shows the visible host's space; in remote mode input goes by what the TV shows.
+        if let Some(cast) = self.remote_cast().filter(|_| self.desktop_visible_host_id().as_ref() == Some(host_id)) {
+            (size, view) = (cast.logical_size, cast.view);
+        }
         Some(crate::placement::Layout::new(space, size.into()).viewed(view))
+    }
+
+    /// The cast's output while it is in remote-control mode.
+    pub fn remote_cast(&self) -> Option<&crate::host::OutputHost> {
+        self.cast.as_ref().filter(|c| c.remote).map(|c| &c.host)
     }
 
     /// Current placement of `window` on its host.

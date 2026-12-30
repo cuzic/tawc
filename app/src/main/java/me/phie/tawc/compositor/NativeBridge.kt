@@ -212,7 +212,8 @@ object NativeBridge {
      *  Mouse-source MotionEvents never go down [nativeOnTouchEvent]; see
      *  notes/input.md for the source split.
      *
-     *  `kind` is 0 = motion, 1 = button, 2 = axis. `button` is a single
+     *  `kind` is 0 = motion, 1 = button, 2 = axis, 3 = relative motion
+     *  (x, y are deltas; remote-control mode). `button` is a single
      *  `MotionEvent.BUTTON_*` bit (mapped to evdev `BTN_*` natively),
      *  `vscroll`/`hscroll` are raw `AXIS_VSCROLL`/`AXIS_HSCROLL` detents
      *  (native applies the Wayland sign and units), `fromTouchpad` picks
@@ -388,6 +389,11 @@ object NativeBridge {
      *  into the encoder, [width]x[height] (1280x720 logical). Blocks; null
      *  when casting, else why not, in Japanese. */
     external fun nativeCastStart(host: String, port: Int, width: Int, height: Int, fps: Int, bitRate: Int): String?
+
+    /** Remote-control mode on or off for the cast that is on: the TV is the
+     *  screen with its own cursor, and touches arrive as relative motion
+     *  (`nativeOnPointerEvent` kind 3). */
+    external fun nativeCastRemote(on: Boolean)
 
     /** What the speaker plays (48 kHz stereo 16-bit PCM), for the cast's Opus. */
     external fun nativeCastFeed(pcm: ByteArray, offset: Int, bytes: Int)

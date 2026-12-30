@@ -159,6 +159,10 @@ pub struct Cast {
     pub host: OutputHost,
     pub output: smithay::output::Output,
     pub global: smithay::reexports::wayland_server::backend::GlobalId,
+    /// Remote-control mode: the TV is the screen. The pointer lives in the
+    /// cast's space (hit tests use its layout), its cursor is drawn into
+    /// the cast, and the phone, a touchpad, is not drawn.
+    pub remote: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -246,6 +250,8 @@ pub enum SurfaceEvent {
         height: i32,
         response: mpsc::Sender<bool>,
     },
+    /// Remote-control mode on or off for the cast that is on ([`Cast::remote`]).
+    CastRemote { on: bool },
     /// Zoom `zoom` with the windows' origin at physical (x, y) on this host.
     View { activity_id: ActivityId, zoom: f64, x: f64, y: f64 },
     /// Test hook: ask every attached client window to close.

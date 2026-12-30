@@ -190,3 +190,105 @@ fn read_shm_argb(surface: &WlSurface) -> Option<(Vec<i32>, i32, i32)> {
     .ok()
     .flatten()
 }
+
+/// A cursor drawn by the compositor itself, into the cast in remote mode
+/// (the TV has no Android pointer sprite): rows of `X` black, `.` white,
+/// anything else clear, one logical pixel each.
+#[derive(Clone, Copy)]
+pub struct Sprite {
+    pub rows: &'static [&'static str],
+    pub hotspot: (i32, i32),
+}
+
+const ARROW: Sprite = Sprite {
+    rows: &[
+        "X",
+        "XX",
+        "X.X",
+        "X..X",
+        "X...X",
+        "X....X",
+        "X.....X",
+        "X......X",
+        "X.......X",
+        "X........X",
+        "X.........X",
+        "X......XXXXX",
+        "X...X..X",
+        "X..XX..X",
+        "X.X  X..X",
+        "XX   X..X",
+        "X     X..X",
+        "      X..X",
+        "       XX",
+    ],
+    hotspot: (0, 0),
+};
+
+const BEAM: Sprite = Sprite {
+    rows: &[
+        ".......",
+        ".XX.XX.",
+        "...X...",
+        "  .X.",
+        "  .X.",
+        "  .X.",
+        "  .X.",
+        "  .X.",
+        "  .X.",
+        "  .X.",
+        "  .X.",
+        "  .X.",
+        "  .X.",
+        "...X...",
+        ".XX.XX.",
+        ".......",
+    ],
+    hotspot: (3, 8),
+};
+
+/// The sprite for the client's current cursor, `None` when hidden.
+/// shortcut: an arrow for every shape but text, and for client-drawn
+/// cursor surfaces; draw those surfaces (render_elements_from_surface_tree)
+/// and more shapes when someone misses them on the TV.
+pub(crate) fn cast_shape(data: &TawcState) -> Option<Sprite> {
+    match data.cursor.last_named {
+        Some(None) if data.cursor.surface.is_none() => None,
+        Some(Some("text" | "vertical-text")) => Some(BEAM),
+        _ => Some(ARROW),
+    }
+}
+
+/// The runs of one color in a sprite's rows: (x, y, length, black).
+pub(crate) fn runs(rows: &'static [&'static str]) -> impl Iterator<Item = (i32, i32, i32, bool)> {
+    rows.iter().enumerate().flat_map(|(y, row)| {
+        let row = row.as_bytes();
+        let mut out = Vec::new();
+        let mut x = 0;
+        while x < row.len() {
+            let c = row[x];
+            let start = x;
+            while x < row.len() && row[x] == c {
+                x += 1;
+            }
+            if c == b'X' || c == b'.' {
+                out.push((start as i32, y as i32, (x - start) as i32, c == b'X'));
+            }
+        }
+        out
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runs_split_by_color_and_skip_clear() {
+        let got: Vec<_> = runs(&["X..X", "X  X"]).collect();
+        assert_eq!(
+            got,
+            vec![(0, 0, 1, true), (1, 0, 2, false), (3, 0, 1, true), (0, 1, 1, true), (3, 1, 1, true)]
+        );
+    }
+}

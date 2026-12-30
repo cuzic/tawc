@@ -821,6 +821,7 @@ pub fn run(
 
         let activity_id = match &evt {
             PointerEvent::Motion { activity_id, .. }
+            | PointerEvent::Relative { activity_id, .. }
             | PointerEvent::Button { activity_id, .. }
             | PointerEvent::Axis { activity_id, .. } => activity_id.clone(),
         };
@@ -836,6 +837,19 @@ pub fn run(
                 let screen: Point<f64, Logical> =
                     (scale.logical_coord(x as f64), scale.logical_coord(y as f64)).into();
                 pointer_motion_to(data, &activity_id, screen, time);
+            }
+            PointerEvent::Relative { dx, dy, time, .. } => {
+                let Some((w, h)) = data.remote_cast().map(|c| c.logical_size) else {
+                    return;
+                };
+                let at = data.pointer_screen_location;
+                let screen: Point<f64, Logical> = (
+                    (at.x + scale.logical_coord(dx as f64) * TOUCHPAD_SPEED).clamp(0.0, w as f64 - 1.0),
+                    (at.y + scale.logical_coord(dy as f64) * TOUCHPAD_SPEED).clamp(0.0, h as f64 - 1.0),
+                )
+                    .into();
+                pointer_motion_to(data, &activity_id, screen, time);
+                data.needs_render = true;
             }
             PointerEvent::Button { code, pressed, time, .. } => {
                 pointer_button(data, &activity_id, code, pressed, time);
@@ -1324,7 +1338,9 @@ fn render_visible_host(data: &mut TawcState) -> bool {
     let Some(mut host) = data.hosts.remove(&id) else {
         return false;
     };
-    let rendered = match render::render_frame(data, &mut host, &id) {
+    let remote = data.remote_cast().is_some();
+    // In remote mode the phone is a touchpad under a dark cover: not drawn.
+    let rendered = remote || match render::render_frame(data, &mut host, &id, None) {
         Ok(()) => true,
         Err(e) => {
             error!("Render error on host {}: {}", id, e);
@@ -1334,7 +1350,12 @@ fn render_visible_host(data: &mut TawcState) -> bool {
     data.hosts.insert(id.clone(), host);
     if let Some(mut cast) = data.cast.take() {
         if cast.host.egl_surface.is_some() {
-            if let Err(e) = render::render_frame(data, &mut cast.host, &id) {
+            let cursor = if remote {
+                crate::cursor::cast_shape(data).map(|shape| (data.pointer_screen_location, shape))
+            } else {
+                None
+            };
+            if let Err(e) = render::render_frame(data, &mut cast.host, &id, cursor) {
                 error!("cast: render: {e}");
             }
         }
@@ -1526,6 +1547,19 @@ fn handle_surface_event(
         SurfaceEvent::OutputScaleChanged { scale } => {
             apply_output_scale(data, OutputScale::new(scale));
         }
+        SurfaceEvent::CastRemote { on } => {
+            if let Some(cast) = data.cast.as_mut() {
+                cast.remote = on;
+            }
+            data.sync_pointer_capability();
+            if on {
+                // Start in the middle of the TV.
+                if let (Some(id), Some((w, h))) = (data.desktop_visible_host_id(), data.remote_cast().map(|c| c.logical_size)) {
+                    pointer_motion_to(data, &id, (w as f64 / 2.0, h as f64 / 2.0).into(), 0);
+                }
+            }
+            data.needs_render = true;
+        }
         SurfaceEvent::View { activity_id, zoom, x, y } => {
             let scale = data.output_scale;
             if let Some(host) = data.hosts.get_mut(&activity_id) {
@@ -1596,6 +1630,10 @@ fn handle_surface_event(
     }
 }
 
+/// Cast logical pixels the pointer moves per phone logical pixel of a
+/// touchpad drag: the phone is about a third of the TV's 1280 wide.
+const TOUCHPAD_SPEED: f64 = 2.0;
+
 /// The cast's logical height: pages lay out at 1280x720 whatever its resolution.
 const CAST_LOGICAL_HEIGHT: f64 = 720.0;
 
@@ -1632,7 +1670,7 @@ fn set_cast(state: &mut TawcState, native_window: *mut c_void, width: i32, heigh
         );
         output.set_preferred(mode);
         let global = output.create_global::<TawcState>(&state.display_handle);
-        state.cast = Some(crate::host::Cast { host, output, global });
+        state.cast = Some(crate::host::Cast { host, output, global, remote: false });
     }
     state.sync_desktop_hosts();
     for surface in live_surfaces(state) {

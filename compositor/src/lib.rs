@@ -649,7 +649,8 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeOnTouchEv
 /// constants and unit conversion live here so Kotlin only has to classify
 /// and forward; see notes/input.md ("Pointer Input").
 ///
-/// `kind`: 0 = motion, 1 = button, 2 = axis.
+/// `kind`: 0 = motion, 1 = button, 2 = axis, 3 = relative motion (x, y are
+/// the deltas; remote-control mode).
 /// `button` is an Android `MotionEvent.BUTTON_*` bit; `vscroll`/`hscroll`
 /// are raw `AXIS_VSCROLL`/`AXIS_HSCROLL` values in wheel detents.
 #[unsafe(no_mangle)]
@@ -672,6 +673,7 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeOnPointer
     const KIND_MOTION: i32 = 0;
     const KIND_BUTTON: i32 = 1;
     const KIND_AXIS: i32 = 2;
+    const KIND_RELATIVE: i32 = 3;
 
     // Android MotionEvent.BUTTON_* -> linux/input-event-codes.h BTN_*.
     const BUTTON_PRIMARY: i32 = 1 << 0;
@@ -693,6 +695,7 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeOnPointer
     let time = event_time as u32;
     let event = match kind {
         KIND_MOTION => input::PointerEvent::Motion { x, y, time, activity_id },
+        KIND_RELATIVE => input::PointerEvent::Relative { dx: x, dy: y, time, activity_id },
         KIND_BUTTON => {
             let code = match button {
                 BUTTON_PRIMARY => 0x110,   // BTN_LEFT

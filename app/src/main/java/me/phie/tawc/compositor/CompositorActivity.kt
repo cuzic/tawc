@@ -150,7 +150,10 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
             setBackgroundColor(Color.BLACK)
             addView(android.widget.LinearLayout(context).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
-                addView(surfaceView, android.widget.LinearLayout.LayoutParams(
+                addView(FrameLayout(context).apply {
+                    addView(surfaceView)
+                    addView(remoteCover)
+                }, android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
                 ))
                 addView(sayaBar, android.widget.LinearLayout.LayoutParams(
@@ -172,7 +175,10 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         surfaceView.isFocusable = true
         surfaceView.isFocusableInTouchMode = true
         surfaceView.requestFocus()
-        surfaceView.setOnTouchListener { v, event -> me.phie.tawc.saya.SayaZoom.onTouch(v, activityId, event) || dispatchTouchToCompositor(event) }
+        surfaceView.setOnTouchListener { v, event ->
+            remoteTouch(event) || me.phie.tawc.saya.SayaZoom.onTouch(v, activityId, event) || dispatchTouchToCompositor(event)
+        }
+        showRemoteCover(me.phie.tawc.saya.SayaCastScreen.remote)
         applyCompositorFullscreen(NativeBridge.fullscreenForActivity(activityId))
         getSystemService(DisplayManager::class.java)
             .registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
@@ -646,6 +652,61 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
             }
     }
 
+    /** Covers the phone's picture in remote-control mode; touches go through it. */
+    private val remoteCover by lazy {
+        android.widget.TextView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            setTextColor(Color.LTGRAY)
+            textSize = 16f
+            gravity = android.view.Gravity.CENTER
+            setPadding(48, 48, 48, 48)
+            text = "テレビを操作しています\n\n" +
+                "1 本指でなぞる: カーソルを動かす\n" +
+                "タップ: クリック\n" +
+                "2 本指でタップ: 右クリック\n" +
+                "2 本指でなぞる: スクロール\n\n" +
+                "入力欄をクリックするとキーボードが出ます"
+            visibility = View.GONE
+        }
+    }
+
+    fun showRemoteCover(on: Boolean) {
+        remoteCover.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) remoteTouchpad.cancel()
+    }
+
+    private val remoteTouchpad by lazy {
+        val time = { SystemClock.uptimeMillis() }
+        fun send(kind: Int, x: Float = 0f, y: Float = 0f, button: Int = 0, pressed: Boolean = false,
+                 v: Float = 0f, h: Float = 0f, stop: Boolean = false) =
+            NativeBridge.nativeOnPointerEvent(activityId, kind, x, y, button, pressed, v, h, true, stop, time())
+        me.phie.tawc.saya.SayaTouchpad(resources.displayMetrics.density, object : me.phie.tawc.saya.SayaTouchpad.Out {
+            override fun move(dx: Float, dy: Float) = send(POINTER_KIND_RELATIVE, dx, dy)
+            override fun click(button: Int) {
+                send(POINTER_KIND_BUTTON, button = button, pressed = true)
+                send(POINTER_KIND_BUTTON, button = button, pressed = false)
+            }
+            override fun scroll(v: Float, h: Float) = send(POINTER_KIND_AXIS, v = v, h = h)
+            override fun scrollEnd() = send(POINTER_KIND_AXIS, stop = true)
+        })
+    }
+
+    /** Remote-control mode: the phone's touchscreen is a touchpad for the TV. */
+    private fun remoteTouch(event: MotionEvent): Boolean {
+        if (!me.phie.tawc.saya.SayaCastScreen.remote || !event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) return false
+        val pad = remoteTouchpad
+        val i = event.actionIndex
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN ->
+                pad.down(event.getPointerId(i), event.getX(i), event.getY(i), event.eventTime)
+            MotionEvent.ACTION_MOVE ->
+                pad.move((0 until event.pointerCount).associate { event.getPointerId(it) to (event.getX(it) to event.getY(it)) })
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> pad.up(event.getPointerId(i), event.eventTime)
+            MotionEvent.ACTION_CANCEL -> pad.cancel()
+        }
+        return true
+    }
+
     private fun dispatchTouchToCompositor(event: MotionEvent): Boolean {
         // Source split. A mouse click reaches the touch listener as
         // ACTION_DOWN/MOVE/UP, so without this a single click would deliver
@@ -1109,6 +1170,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         private const val POINTER_KIND_MOTION = 0
         private const val POINTER_KIND_BUTTON = 1
         private const val POINTER_KIND_AXIS = 2
+        private const val POINTER_KIND_RELATIVE = 3
 
         /** Linux `KEY_ESC`, a hardware key event's scan code. */
         private const val SCANCODE_ESC = 1

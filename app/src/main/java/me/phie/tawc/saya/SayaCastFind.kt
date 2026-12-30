@@ -64,11 +64,19 @@ internal object SayaCastFind {
             runCatching { nsd.stopServiceDiscovery(discovery) }
             val (host, port) = found[name ?: return@choose] ?: return@choose
             val activity = SayaBridge.window?.get()?.takeUnless { it.isFinishing } ?: return@choose
-            val heights = SayaCastScreen.HEIGHTS
+            // Mirror, then remote control, each at every height; the last one used is checked.
+            val choices = listOf(false, true).flatMap { remote -> SayaCastScreen.HEIGHTS.map { remote to it } }
+            val prefs = context.getSharedPreferences("saya", Context.MODE_PRIVATE)
+            val last = prefs.getInt("cast_choice", 0).coerceIn(choices.indices)
             AlertDialog.Builder(activity)
-                .setTitle("「$name」の解像度（16:9）")
-                .setItems(heights.map { "${it * 16 / 9}×$it" }.toTypedArray()) { _, which ->
-                    SayaCastScreen.start(context, name, host, port, heights[which])
+                .setTitle("「$name」へのキャスト（16:9）")
+                .setSingleChoiceItems(choices.map { (remote, h) ->
+                    "${if (remote) "リモコン（テレビで操作）" else "ミラー（スマホと同じ画面）"} ${h * 16 / 9}×$h"
+                }.toTypedArray(), last) { dialog, which ->
+                    dialog.dismiss()
+                    prefs.edit().putInt("cast_choice", which).apply()
+                    val (remote, height) = choices[which]
+                    SayaCastScreen.start(context, name, host, port, height, remote)
                 }
                 .setNegativeButton("やめる", null)
                 .show()
