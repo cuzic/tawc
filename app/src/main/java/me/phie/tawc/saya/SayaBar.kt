@@ -54,7 +54,10 @@ class SayaBar(context: Context) : LinearLayout(context) {
         }
         addView(address, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(button("↻", "再読み込み") { SayaBridge.send("page.reload") })
-        addView(button("▢", "タブ") { showTabs() })
+        addView(button("▢", "タブ") { showMenu() }.apply {
+            setOnLongClickListener { showFallbackMenu(); true }
+        })
+        SayaBridge.onMenu = ::runMenuItem
 
         SayaBridge.onActiveTab = { url, title ->
             tabUrl = url
@@ -71,65 +74,51 @@ class SayaBar(context: Context) : LinearLayout(context) {
             .hideSoftInputFromWindow(address.windowToken, 0)
     }
 
-    private fun showTabs() {
-        SayaBridge.send("tabs.list") { reply ->
-            val tabs = reply.optJSONArray("result") ?: return@send
-            val items = (0 until tabs.length()).map { tabs.getJSONObject(it) }
-            val labels = items.map { t ->
-                (if (t.optBoolean("active")) "● " else "") + t.optString("title").ifBlank { t.optString("url") }
-            } + "＋ 新しいタブ" + "お気に入り…" + "ログイン情報を入れる…" + "拡張…" + "起動時に開くもの…" + "ホーム画面に追加…" + "ターミナル" + "Android のフォルダ…" + "ダウンロード" + "アプリで開く" + "Chrome にログイン（パスキー）" + "画面をキャスト（Android）…" +
-                (if (SayaCastScreen.active) "Linux の画面のキャストを止める" else "Linux の画面をキャスト…") +
-                (if (SayaZoom.on) "拡大・移動を終える" else "画面を拡大・移動する")
-            val dialog = AlertDialog.Builder(context)
-                .setTitle("タブ（長押しで閉じる）")
-                .setItems(labels.toTypedArray()) { _, which ->
-                    if (which == items.size + 13) {
-                        SayaZoom.on = !SayaZoom.on
-                        if (SayaZoom.on) android.widget.Toast.makeText(context, "2 本指で拡大縮小、1 本指で移動、ダブルタップで元の大きさ。終えるときはもう一度メニューから", android.widget.Toast.LENGTH_LONG).show()
-                    } else if (which == items.size + 12) {
-                        if (SayaCastScreen.active) SayaCastScreen.stop() else SayaCastFind.pick(context)
-                    } else if (which == items.size + 11) {
-                        // Chrome casts from a site's Cast button only: kiosk has no "Cast…" menu, so mirroring goes through Android
-                        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_CAST_SETTINGS)) }
-                            .onFailure { android.widget.Toast.makeText(context, "この端末にはキャストの設定がありません", android.widget.Toast.LENGTH_SHORT).show() }
-                    } else if (which == items.size + 10) {
-                        // passkeys come from Google Password Manager once Chrome is signed in with password sync on
-                        SayaBridge.send("tabs.create", JSONObject().put("url", "chrome://settings/people"))
-                    } else if (which == items.size + 9) {
-                        SayaOpen.openInApp(context, tabUrl)
-                    } else if (which == items.size + 8) {
-                        // --kiosk shows no download bubble: its list is the way to open or find a download
-                        SayaBridge.send("tabs.create", JSONObject().put("url", "chrome://downloads"))
-                    } else if (which == items.size + 7) {
-                        SayaFolders.show(context)
-                    } else if (which == items.size + 6) {
-                        SayaStartup.openTerminal(context)
-                    } else if (which == items.size + 5) {
-                        SayaShortcut.pinCurrentPage(context)
-                    } else if (which == items.size + 4) {
-                        SayaStartup.choose(context)
-                    } else if (which == items.size + 3) {
-                        showExtensions()
-                    } else if (which == items.size + 2) {
-                        SayaLogin.show(context, tabUrl)
-                    } else if (which == items.size + 1) {
-                        showBookmarks()
-                    } else if (which == items.size) {
-                        SayaBridge.send("tabs.create", JSONObject().put("url", "about:blank"))
-                        address.setText("")
-                        address.requestFocus()
-                        keyboardOnFocus = true // shown once the dialog hands window focus back
-                    } else {
-                        SayaBridge.send("tabs.activate", JSONObject().put("id", items[which].getInt("id")))
-                    }
-                }
-                .setNegativeButton("閉じる", null)
-                .show()
-            dialog.listView.setOnItemLongClickListener { _, _, which, _ ->
-                if (which >= items.size) return@setOnItemLongClickListener false
-                SayaBridge.send("tabs.close", JSONObject().put("id", items[which].getInt("id")))
-                dialog.dismiss()
-                true
+    // The tab menu is the bridge extension's page (menu.html): it lists the tabs and hands Android's items back as menu.run.
+    private fun showMenu() {
+        val args = JSONObject().put("cast", SayaCastScreen.active).put("zoom", SayaZoom.on)
+        // no Chrome, or an extension from before menu.show
+        if (!SayaBridge.send("menu.show", args) { if (!it.optBoolean("ok")) showFallbackMenu() }) showFallbackMenu()
+    }
+
+    /** "▢" held, or no menu from Chrome: what still works when Chrome does not answer. */
+    private fun showFallbackMenu() {
+        val items = listOf("Chrome を開き直す" to { SayaFolders.restartChrome(context) }) +
+            listOfNotNull(("Linux の画面のキャストを止める" to { SayaCastScreen.stop(); Unit }).takeIf { SayaCastScreen.active })
+        AlertDialog.Builder(context)
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
+            .setNegativeButton("閉じる", null)
+            .show()
+    }
+
+    private fun runMenuItem(args: JSONObject) {
+        // the tab's activation can reach the bridge after menu.run
+        tabUrl = args.optString("url", tabUrl)
+        tabTitle = args.optString("title", tabTitle)
+        if (!address.hasFocus()) address.setText(tabUrl)
+        when (args.optString("item")) {
+            "newTab" -> {
+                SayaBridge.send("tabs.create", JSONObject().put("url", "about:blank"))
+                address.setText("")
+                address.requestFocus()
+                // no dialog took the window focus from the menu in Chrome, so the keyboard can show now
+                if (hasWindowFocus()) address.post { context.getSystemService(InputMethodManager::class.java).showSoftInput(address, 0) }
+                else keyboardOnFocus = true
+            }
+            "bookmarks" -> showBookmarks()
+            "login" -> SayaLogin.show(context, tabUrl)
+            "startup" -> SayaStartup.choose(context)
+            "pin" -> SayaShortcut.pinCurrentPage(context)
+            "terminal" -> SayaStartup.openTerminal(context)
+            "folders" -> SayaFolders.show(context)
+            "openInApp" -> SayaOpen.openInApp(context, tabUrl)
+            // Chrome casts from a site's Cast button only: kiosk has no "Cast…" menu, so mirroring goes through Android
+            "androidCast" -> runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_CAST_SETTINGS)) }
+                .onFailure { android.widget.Toast.makeText(context, "この端末にはキャストの設定がありません", android.widget.Toast.LENGTH_SHORT).show() }
+            "cast" -> if (SayaCastScreen.active) SayaCastScreen.stop() else SayaCastFind.pick(context)
+            "zoom" -> {
+                SayaZoom.on = !SayaZoom.on
+                if (SayaZoom.on) android.widget.Toast.makeText(context, "2 本指で拡大縮小、1 本指で移動、ダブルタップで元の大きさ。終えるときはもう一度メニューから", android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -151,31 +140,6 @@ class SayaBar(context: Context) : LinearLayout(context) {
             SayaBookmarks.remove(context, marks[which].second)
             dialog.dismiss()
             true
-        }
-    }
-
-    // Pages of the extensions saya-ext.sh installed: kiosk Chrome has no
-    // toolbar to open their popups from, so they open as tabs.
-    private fun showExtensions() {
-        SayaBridge.send("ext.list") { reply ->
-            val exts = reply.optJSONArray("result") ?: return@send
-            val pages = (0 until exts.length()).map { exts.getJSONObject(it) }.flatMap { e ->
-                listOf("popup" to "", "options" to " の設定").mapNotNull { (key, suffix) ->
-                    e.optString(key).takeIf { it.isNotEmpty() && it != "null" }
-                        ?.let { Triple(e.getString("name") + suffix, e.getString("id"), it) }
-                }
-            }
-            AlertDialog.Builder(context)
-                .setTitle("拡張")
-                .apply {
-                    if (pages.isEmpty()) setMessage("saya-ext.sh で入れた拡張は無い")
-                    else setItems(pages.map { it.first }.toTypedArray()) { _, which ->
-                        val (_, id, page) = pages[which]
-                        SayaBridge.send("ext.open", JSONObject().put("id", id).put("page", page))
-                    }
-                }
-                .setNegativeButton("閉じる", null)
-                .show()
         }
     }
 

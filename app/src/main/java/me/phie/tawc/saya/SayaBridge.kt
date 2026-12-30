@@ -141,6 +141,9 @@ object SayaBridge {
         }
     }
 
+    /** An item chosen in the extension's tab menu (`menu.run`: item, and the url and title of the tab Chrome is back on), on the main thread. */
+    @Volatile var onMenu: ((args: JSONObject) -> Unit)? = null
+
     /** The focused Saya window, for the device controls extensions ask for. */
     @Volatile var window: java.lang.ref.WeakReference<android.app.Activity>? = null
 
@@ -156,6 +159,11 @@ object SayaBridge {
         if (later != null && activity != null) return later(activity, m.optJSONObject("args") ?: JSONObject()) { r ->
             r.fold({ res.put("ok", true).put("result", it) }, { res.put("ok", false).put("error", it.message) })
             write(res)
+        }
+        if (m.optString("op") == "menu.run") {
+            onMenu?.invoke(m.optJSONObject("args") ?: JSONObject())
+            write(res.put("ok", true).put("result", true))
+            return
         }
         try {
             val result = SayaDevice.handle(m.optString("op"), m.optJSONObject("args") ?: JSONObject(), activity)

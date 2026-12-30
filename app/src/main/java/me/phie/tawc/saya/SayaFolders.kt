@@ -60,7 +60,7 @@ internal object SayaFolders {
     }
 
     /** Quit Chrome through the bridge, then start it again once the bridge is gone (Chrome has exited). */
-    private fun restartChrome(context: Context) {
+    fun restartChrome(context: Context) {
         val app = context.applicationContext
         SayaBridge.send("browser.quit")
         val main = android.os.Handler(android.os.Looper.getMainLooper())
