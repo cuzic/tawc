@@ -76,6 +76,9 @@ class SayaBar(context: Context) : LinearLayout(context) {
 
     // The tab menu is the bridge extension's page (menu.html): it lists the tabs and hands Android's items back as menu.run.
     private fun showMenu() {
+        // leave the address field, or it keeps the old text while the menu switches tabs (onActiveTab skips a focused field)
+        address.clearFocus()
+        context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
         val args = JSONObject().put("cast", SayaCastScreen.active).put("zoom", SayaZoom.on)
         // no Chrome, or an extension from before menu.show
         if (!SayaBridge.send("menu.show", args) { if (!it.optBoolean("ok")) showFallbackMenu() }) showFallbackMenu()
