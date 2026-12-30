@@ -386,7 +386,7 @@ object NativeBridge {
 
     /** Connect to a Cast receiver, open the streams and draw the Linux windows
      *  into the encoder, [width]x[height] (1280x720 logical). Blocks; null
-     *  when casting, else why not. */
+     *  when casting, else why not, in Japanese. */
     external fun nativeCastStart(host: String, port: Int, width: Int, height: Int, fps: Int, bitRate: Int): String?
 
     /** What the speaker plays (48 kHz stereo 16-bit PCM), for the cast's Opus. */
@@ -558,6 +558,15 @@ object NativeBridge {
         }
     }
 
+    /** Told the cast ended by itself (receiver gone, encoder failed); any thread. */
+    @Volatile var onCastEnded: ((String) -> Unit)? = null
+
+    /** Called from native when the cast ended by itself (why, in Japanese), on its encoder's thread. */
+    @JvmStatic
+    fun castEnded(why: String) {
+        onCastEnded?.invoke(why)
+    }
+
     /**
      * Called from native when a client sets a named cursor shape
      * (`wp_cursor_shape_v1`, or a `wl_pointer.set_cursor` we could not turn
@@ -569,15 +578,6 @@ object NativeBridge {
      * rendering a second cursor into the Wayland scene. `View.setPointerIcon`
      * must run on the UI thread.
      */
-    /** Told the cast ended by itself (receiver gone, encoder failed); any thread. */
-    @Volatile var onCastEnded: ((String) -> Unit)? = null
-
-    /** Called from native when the cast ended by itself, on its encoder's thread. */
-    @JvmStatic
-    fun castEnded(why: String) {
-        onCastEnded?.invoke(why)
-    }
-
     @JvmStatic
     fun setPointerIcon(activityId: String, shape: String) {
         val type = pointerIconTypeFor(shape)

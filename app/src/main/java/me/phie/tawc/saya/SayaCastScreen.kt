@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import me.phie.tawc.compositor.NativeBridge
 
 /**
@@ -26,27 +27,29 @@ internal object SayaCastScreen {
 
     private val handler by lazy { Handler(HandlerThread("saya-cast").apply { start() }.looper) }
 
-    /** True from [start] until the cast is over. */
+    /** True from [start] until the cast is over: connecting or casting. */
     @Volatile var active = false
         private set
-
-    // The cast thread's.
-    private var done: ((String?) -> Unit)? = null
 
     private val main = Handler(Looper.getMainLooper())
     /** The Activity turned landscape and its orientation before; main thread's. */
     private var turned: Pair<java.lang.ref.WeakReference<android.app.Activity>, Int>? = null
 
-    /** Cast [height]p to the receiver at [host]:[port]. [done]: once, on the cast thread: null when casting, else why not. */
-    fun start(context: Context, host: String, port: Int, height: Int, done: (String?) -> Unit) = handler.post {
-        if (active) return@post done("already casting")
+    private fun say(context: Context, text: String) = main.post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
+
+    /** Cast [height]p to the receiver [name] at [host]:[port], and tell the user how it went and when it ends. */
+    fun start(context: Context, name: String, host: String, port: Int, height: Int) = handler.post {
+        if (active) return@post
         active = true
-        this.done = done
         val width = height * 16 / 9
         // shortcut: fixed, as tawc_cast's; upgrade with its congestion control.
         val bitRate = if (height > 720) 8_000_000 else 4_000_000
-        NativeBridge.onCastEnded = { why -> handler.post { if (active) stop(why) } }
-        NativeBridge.nativeCastStart(host, port, width, height, FPS, bitRate)?.let { return@post stop(it) }
+        NativeBridge.onCastEnded = { why -> handler.post { if (active) { say(context, "キャストが終わりました: $why"); stop(why) } } }
+        // The native side's reasons are already in Japanese (cast_jni.rs's CastError).
+        NativeBridge.nativeCastStart(host, port, width, height, FPS, bitRate)?.let {
+            say(context, "キャストできませんでした: $it")
+            return@post stop(it)
+        }
         me.phie.tawc.audio.speakerTap = NativeBridge::nativeCastFeed
         main.post {
             val a = SayaBridge.window?.get() ?: return@post
@@ -54,8 +57,7 @@ internal object SayaCastScreen {
             a.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         Log.i(TAG, "cast: ${width}x$height to $host:$port")
-        done(null)
-        this.done = null
+        say(context, "「$name」に Linux の画面をキャストしています")
     }
 
     /** Stop casting, from the menu. */
@@ -64,8 +66,6 @@ internal object SayaCastScreen {
     private fun stop(why: String) {
         Log.i(TAG, "cast: over: $why")
         active = false
-        done?.invoke(why)
-        done = null
         me.phie.tawc.audio.speakerTap = null
         main.post { turned?.let { (a, was) -> a.get()?.requestedOrientation = was }; turned = null }
         // Blocks while the receiver closes its app.

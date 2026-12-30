@@ -20,10 +20,50 @@ use ndk::media::media_format::MediaFormat;
 
 use tawc_cast::{AccessUnits, Caster, SampleClock, Video};
 
-static CASTER: Mutex<Option<Caster>> = Mutex::new(None);
-/// The video encoder's thread and what stops it.
-static PUMP: Mutex<Option<(Arc<AtomicBool>, JoinHandle<()>)>> = Mutex::new(None);
-static AUDIO: Mutex<Option<Audio>> = Mutex::new(None);
+/// The one cast of the process.
+enum State {
+    Idle,
+    /// `start` is connecting (seconds), not under the lock.
+    Connecting,
+    Casting(Session),
+}
+
+struct Session {
+    caster: Arc<Caster>,
+    /// Stops the video encoder's thread.
+    halt: Arc<AtomicBool>,
+    pump: JoinHandle<()>,
+    /// None when there is no Opus encoder: video only.
+    audio: Option<Audio>,
+}
+
+static STATE: Mutex<State> = Mutex::new(State::Idle);
+
+/// Why a cast did not start or ended; what the user reads, in Japanese.
+#[derive(Debug)]
+enum CastError {
+    BadSize,
+    BadAddress(String),
+    Busy,
+    Connect(String),
+    Encoder(String),
+    NoCompositor,
+    Ended(String),
+}
+
+impl std::fmt::Display for CastError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::BadSize => write!(f, "解像度が正しくありません"),
+            Self::BadAddress(a) => write!(f, "受信機のアドレスが正しくありません（{a}）"),
+            Self::Busy => write!(f, "すでにキャストしています"),
+            Self::Connect(e) => write!(f, "受信機につながりませんでした（{e}）"),
+            Self::Encoder(e) => write!(f, "エンコーダを使えませんでした（{e}）"),
+            Self::NoCompositor => write!(f, "Linux の画面が開いていません"),
+            Self::Ended(e) => write!(f, "受信機との送信が切れました（{e}）"),
+        }
+    }
+}
 
 const FLAG_KEY_FRAME: u32 = 1;
 const FLAG_CODEC_CONFIG: u32 = 2;
@@ -33,7 +73,7 @@ const AUDIO_RATE: i32 = 48_000;
 
 struct Codec(MediaCodec);
 // SAFETY: AMediaCodec may be called from any thread; each one here is used
-// by one thread at a time (the pump's, or under AUDIO's lock).
+// by one thread at a time (the pump's, or under STATE's lock).
 unsafe impl Send for Codec {}
 
 struct Audio {
@@ -50,23 +90,23 @@ fn now_us() -> u64 {
     t.tv_sec as u64 * 1_000_000 + t.tv_nsec as u64 / 1_000
 }
 
-fn encoder(mime: &str, set: impl FnOnce(&mut MediaFormat)) -> Result<Codec, String> {
-    let codec = MediaCodec::from_encoder_type(mime).ok_or_else(|| format!("no {mime} encoder"))?;
+fn encoder(mime: &str, set: impl FnOnce(&mut MediaFormat)) -> Result<Codec, CastError> {
+    let codec = MediaCodec::from_encoder_type(mime).ok_or_else(|| CastError::Encoder(format!("no {mime}")))?;
     let mut format = MediaFormat::new();
     format.set_str("mime", mime);
     set(&mut format);
-    codec.configure(&format, None, MediaCodecDirection::Encoder).map_err(|e| format!("{mime}: {e}"))?;
+    codec
+        .configure(&format, None, MediaCodecDirection::Encoder)
+        .map_err(|e| CastError::Encoder(format!("{mime}: {e}")))?;
     Ok(Codec(codec))
 }
 
-/// Hand to the casting session: `f` on the live Caster, or why there is none.
-fn with_caster(f: impl FnOnce(&Caster) -> Result<(), tawc_cast::Error>) -> Result<(), String> {
-    let slot = CASTER.lock().unwrap();
-    let Some(c) = slot.as_ref() else { return Err("stopped".into()) };
+/// `f` on the caster, unless the stream has already ended.
+fn send(c: &Caster, f: impl FnOnce(&Caster) -> Result<(), tawc_cast::Error>) -> Result<(), CastError> {
     if let Some(why) = c.ended() {
-        return Err(why);
+        return Err(CastError::Ended(why));
     }
-    f(c).map_err(|e| e.to_string())
+    f(c).map_err(|e| CastError::Ended(e.to_string()))
 }
 
 /// Have the compositor draw the visible windows into `window` (owned; 0
@@ -86,25 +126,36 @@ fn draw_into(window: usize, width: i32, height: i32) -> bool {
     rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
 }
 
-fn start(env: &mut JNIEnv, host: &JString, port: jint, v: Video) -> Result<(), String> {
-    if CASTER.lock().unwrap().is_some() {
-        return Err("already casting".into());
+fn start(host: String, port: jint, v: Video) -> Result<(), CastError> {
+    {
+        let mut state = STATE.lock().unwrap();
+        if !matches!(*state, State::Idle) {
+            return Err(CastError::Busy);
+        }
+        *state = State::Connecting;
     }
-    let host: String = env.get_string(host).map_err(|e| e.to_string())?.into();
-    let ip = host.parse().map_err(|_| format!("bad address {host}"))?;
+    let r = connect(host, port, v);
+    let mut state = STATE.lock().unwrap();
+    match r {
+        Ok(s) => {
+            *state = State::Casting(s);
+            Ok(())
+        }
+        Err(e) => {
+            *state = State::Idle;
+            Err(e)
+        }
+    }
+}
+
+/// Everything up to the frames flowing; undone again on failure.
+fn connect(host: String, port: jint, v: Video) -> Result<Session, CastError> {
+    let ip = host.parse().map_err(|_| CastError::BadAddress(host))?;
     let (width, height) = (v.width as i32, v.height as i32);
     let (fps, bit_rate) = (v.fps as i32, v.bit_rate as i32);
-    // Not under the lock: connecting takes seconds.
-    let caster = Caster::start(std::net::SocketAddr::new(ip, port as u16), v).map_err(|e| e.to_string())?;
+    let caster = Caster::start(std::net::SocketAddr::new(ip, port as u16), v)
+        .map_err(|e| CastError::Connect(e.to_string()))?;
     let origin = now_us();
-    {
-        let mut slot = CASTER.lock().unwrap();
-        if slot.is_some() {
-            caster.stop();
-            return Err("already casting".into());
-        }
-        *slot = Some(caster);
-    }
     let video = encoder("video/avc", |f| {
         f.set_i32("width", width);
         f.set_i32("height", height);
@@ -119,14 +170,14 @@ fn start(env: &mut JNIEnv, host: &JString, port: jint, v: Video) -> Result<(), S
         f.set_i64("repeat-previous-frame-after", 100_000);
     });
     let video = video.and_then(|c| {
-        let surface = c.0.create_input_surface().map_err(|e| format!("encoder surface: {e}"))?;
-        c.0.start().map_err(|e| format!("encoder: {e}"))?;
+        let surface = c.0.create_input_surface().map_err(|e| CastError::Encoder(format!("surface: {e}")))?;
+        c.0.start().map_err(|e| CastError::Encoder(e.to_string()))?;
         Ok((c, surface))
     });
     let (video, surface) = match video {
         Ok(v) => v,
         Err(e) => {
-            stop();
+            caster.stop();
             return Err(e);
         }
     };
@@ -136,36 +187,42 @@ fn start(env: &mut JNIEnv, host: &JString, port: jint, v: Video) -> Result<(), S
     if !draw_into(window, width, height) {
         draw_into(0, 0, 0);
         let _ = video.0.stop();
-        stop();
-        return Err("no compositor".into());
+        caster.stop();
+        return Err(CastError::NoCompositor);
     }
+    let caster = Arc::new(caster);
     let halt = Arc::new(AtomicBool::new(false));
-    let h = halt.clone();
-    let thread = std::thread::Builder::new()
-        .name("saya-cast-enc".into())
-        .spawn(move || pump(video, origin, h))
-        .map_err(|e| {
+    let (c, h) = (caster.clone(), halt.clone());
+    let pump = match std::thread::Builder::new().name("saya-cast-enc".into()).spawn(move || pump(video, origin, c, h)) {
+        Ok(t) => t,
+        Err(e) => {
+            // The closure, and with it the encoder and the clone, are gone.
             draw_into(0, 0, 0);
-            stop();
-            e.to_string()
-        })?;
-    *PUMP.lock().unwrap() = Some((halt, thread));
+            if let Ok(c) = Arc::try_unwrap(caster) {
+                c.stop();
+            }
+            return Err(CastError::Encoder(e.to_string()));
+        }
+    };
     let audio = encoder("audio/opus", |f| {
         f.set_i32("sample-rate", AUDIO_RATE);
         f.set_i32("channel-count", 2);
         f.set_i32("bitrate", 128_000);
     })
-    .and_then(|c| c.0.start().map(|()| c).map_err(|e| e.to_string()));
-    match audio {
-        Ok(codec) => *AUDIO.lock().unwrap() = Some(Audio { codec, clock: SampleClock::new(AUDIO_RATE as u32), origin }),
-        Err(e) => log::warn!("cast: video only: {e}"),
-    }
-    Ok(())
+    .and_then(|c| c.0.start().map(|()| c).map_err(|e| CastError::Encoder(e.to_string())));
+    let audio = match audio {
+        Ok(codec) => Some(Audio { codec, clock: SampleClock::new(AUDIO_RATE as u32), origin }),
+        Err(e) => {
+            log::warn!("cast: video only: {e}");
+            None
+        }
+    };
+    Ok(Session { caster, halt, pump, audio })
 }
 
 /// The video encoder's thread: each access unit to the receiver until
 /// `halt`, or until the cast ends by itself, which the app then hears.
-fn pump(video: Codec, origin: u64, halt: Arc<AtomicBool>) {
+fn pump(video: Codec, origin: u64, caster: Arc<Caster>, halt: Arc<AtomicBool>) {
     let mut units = AccessUnits::default();
     let why = loop {
         if halt.load(Ordering::Acquire) {
@@ -174,7 +231,7 @@ fn pump(video: Codec, origin: u64, halt: Arc<AtomicBool>) {
         let b = match video.0.dequeue_output_buffer(Duration::from_millis(100)) {
             Ok(DequeuedOutputBufferInfoResult::Buffer(b)) => b,
             Ok(_) => continue,
-            Err(e) => break Some(format!("encoder: {e}")),
+            Err(e) => break Some(CastError::Encoder(e.to_string())),
         };
         let info = *b.info();
         let key = info.flags() & FLAG_KEY_FRAME != 0;
@@ -184,11 +241,10 @@ fn pump(video: Codec, origin: u64, halt: Arc<AtomicBool>) {
         let pts = Duration::from_micros((info.presentation_time_us().max(0) as u64).saturating_sub(origin));
         let _ = video.0.release_output_buffer(b, false);
         let Some(unit) = unit else { continue };
-        if let Err(why) = with_caster(|c| c.send_video(unit, key, pts)) {
+        if let Err(why) = send(&caster, |c| c.send_video(unit, key, pts)) {
             break Some(why);
         }
-        let wanted = CASTER.lock().unwrap().as_ref().is_some_and(|c| c.take_key_request());
-        if wanted {
+        if caster.take_key_request() {
             let mut p = MediaFormat::new();
             p.set_i32("request-sync", 0);
             let _ = video.0.set_parameters(p);
@@ -198,12 +254,12 @@ fn pump(video: Codec, origin: u64, halt: Arc<AtomicBool>) {
     draw_into(0, 0, 0);
     let _ = video.0.stop();
     if let Some(why) = why {
-        log::info!("cast: ended: {why}");
-        crate::cast_ended_from_native(&why);
+        log::info!("cast: ended: {why:?}");
+        crate::cast_ended_from_native(&why.to_string());
     }
 }
 
-fn feed(a: &mut Audio, pcm: &[u8]) {
+fn feed(a: &mut Audio, caster: &Caster, pcm: &[u8]) {
     let mut at = 0;
     while at < pcm.len() {
         // shortcut: the encoder fell behind; the rest of this packet is lost.
@@ -234,30 +290,39 @@ fn feed(a: &mut Audio, pcm: &[u8]) {
             let data = &b.buffer()[at..at + info.size() as usize];
             let pts = Duration::from_micros((info.presentation_time_us().max(0) as u64).saturating_sub(a.origin));
             // A failed send is the video's to notice.
-            let _ = with_caster(|c| c.send_audio(data, pts));
+            let _ = send(caster, |c| c.send_audio(data, pts));
         }
         let _ = a.codec.0.release_output_buffer(b, false);
     }
 }
 
 fn stop() {
-    let pump = PUMP.lock().unwrap().take();
-    if let Some((halt, thread)) = pump {
-        halt.store(true, Ordering::Release);
-        let _ = thread.join();
-    }
-    if let Some(a) = AUDIO.lock().unwrap().take() {
+    let session = {
+        let mut state = STATE.lock().unwrap();
+        // Connecting: that start finishes and is stopped by the next call.
+        if !matches!(*state, State::Casting(_)) {
+            return;
+        }
+        match std::mem::replace(&mut *state, State::Idle) {
+            State::Casting(s) => s,
+            _ => unreachable!(),
+        }
+    };
+    let Session { caster, halt, pump, audio } = session;
+    halt.store(true, Ordering::Release);
+    let _ = pump.join();
+    if let Some(a) = audio {
         let _ = a.codec.0.stop();
     }
-    let caster = CASTER.lock().unwrap().take();
-    if let Some(c) = caster {
+    // The pump's clone went with its thread.
+    if let Ok(c) = Arc::try_unwrap(caster) {
         c.stop();
     }
 }
 
 /// Connect to the receiver at host:port, open the streams and have the
 /// compositor draw the visible windows into the encoder, width x height
-/// (1280x720 logical). Null when casting, else why not.
+/// (1280x720 logical). Null when casting, else why not, in Japanese.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastStart(
     mut env: JNIEnv,
@@ -270,15 +335,20 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastStart
     bit_rate: jint,
 ) -> jstring {
     crate::init_native_logging();
-    if width <= 0 || height <= 0 {
-        return env.new_string("bad size").map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut());
-    }
-    let v = Video { width: width as u32, height: height as u32, fps: fps as u32, bit_rate: bit_rate as u32 };
-    match start(&mut env, &host, port, v) {
+    let r = if width <= 0 || height <= 0 {
+        Err(CastError::BadSize)
+    } else {
+        let v = Video { width: width as u32, height: height as u32, fps: fps as u32, bit_rate: bit_rate as u32 };
+        match env.get_string(&host) {
+            Ok(h) => start(h.into(), port, v),
+            Err(e) => Err(CastError::BadAddress(e.to_string())),
+        }
+    };
+    match r {
         Ok(()) => std::ptr::null_mut(),
         Err(e) => {
-            log::warn!("cast: {e}");
-            env.new_string(e).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+            log::warn!("cast: {e:?}");
+            env.new_string(e.to_string()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
         }
     }
 }
@@ -292,15 +362,15 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastFeed(
     offset: jint,
     size: jint,
 ) {
-    let mut slot = AUDIO.lock().unwrap();
-    let Some(a) = slot.as_mut() else { return };
+    let mut state = STATE.lock().unwrap();
+    let State::Casting(Session { audio: Some(a), caster, .. }) = &mut *state else { return };
     let mut buf = vec![0i8; size.max(0) as usize];
     if env.get_byte_array_region(&data, offset, &mut buf).is_err() {
         return;
     }
     // SAFETY: i8 and u8 have the same layout.
     let pcm = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len()) };
-    feed(a, pcm);
+    feed(a, caster, pcm);
 }
 
 /// Stop the receiver's mirroring app and close everything. Idempotent; blocks.

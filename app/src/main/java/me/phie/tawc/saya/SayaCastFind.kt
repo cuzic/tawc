@@ -7,7 +7,6 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.widget.Toast
 
 /**
  * "Linux の画面をキャスト…": the Chromecasts on the network (mDNS `_googlecast._tcp`, named by their TXT
@@ -63,18 +62,13 @@ internal object SayaCastFind {
         SayaCast.choose("Linux の画面のキャスト先", { found.keys.toList() }, settle = 0) { name ->
             over = true
             runCatching { nsd.stopServiceDiscovery(discovery) }
-            val (host, port) = found[name] ?: return@choose
+            val (host, port) = found[name ?: return@choose] ?: return@choose
             val activity = SayaBridge.window?.get()?.takeUnless { it.isFinishing } ?: return@choose
             val heights = SayaCastScreen.HEIGHTS
             AlertDialog.Builder(activity)
                 .setTitle("「$name」の解像度（16:9）")
                 .setItems(heights.map { "${it * 16 / 9}×$it" }.toTypedArray()) { _, which ->
-                    SayaCastScreen.start(context, host, port, heights[which]) { why ->
-                        main.post {
-                            val say = if (why == null) "「$name」に Linux の画面をキャストしています" else "キャストできませんでした: $why"
-                            Toast.makeText(context, say, Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    SayaCastScreen.start(context, name, host, port, heights[which])
                 }
                 .setNegativeButton("やめる", null)
                 .show()
