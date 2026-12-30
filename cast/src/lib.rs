@@ -70,6 +70,7 @@ impl Caster {
                 return Err::<_, Error>("receiver does not offer screen mirroring".into());
             }
             let app = conn.launch(APP_MIRRORING).await?;
+            log::info!("cast: launched {app:?}");
             let offer = Offer::builder()
                 .video(VideoStreamConfig {
                     codec: VideoCodec::H264,
@@ -88,6 +89,7 @@ impl Caster {
                 })
                 .build()?;
             let answer = conn.exchange_offer(&offer, &app).await?;
+            log::info!("cast: answer {answer:?}");
             let bind: IpAddr = if addr.is_ipv6() { "::".parse()? } else { "0.0.0.0".parse()? };
             let transport = UdpTransport::bind(SocketAddr::new(bind, 0)).await?;
             let (session, mut events) =
@@ -100,6 +102,14 @@ impl Caster {
             let (k, e) = (key_wanted.clone(), ended.clone());
             tokio::spawn(async move {
                 while let Some(ev) = events.recv().await {
+                    if !matches!(
+                        ev,
+                        SenderEvent::FrameAcked { .. }
+                            | SenderEvent::StatisticsUpdated(_)
+                            | SenderEvent::PacketRetransmission { .. }
+                    ) {
+                        log::debug!("cast: {ev:?}");
+                    }
                     match ev {
                         SenderEvent::NeedsKeyFrame { .. } | SenderEvent::PictureLoss { .. } => {
                             k.store(true, Ordering::Release)

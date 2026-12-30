@@ -172,7 +172,7 @@ fn init_native_logging() {
             // Default everything to warn and keep only our crate at debug.
             .with_filter(
                 android_logger::FilterBuilder::new()
-                    .parse("warn,compositor=debug,russh=error")
+                    .parse("warn,compositor=debug,tawc_cast=debug,chromiacast=info,russh=error")
                     .build(),
             ),
     );

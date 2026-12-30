@@ -224,7 +224,13 @@ fn connect(host: String, port: jint, v: Video) -> Result<Session, CastError> {
 /// `halt`, or until the cast ends by itself, which the app then hears.
 fn pump(video: Codec, origin: u64, caster: Arc<Caster>, halt: Arc<AtomicBool>) {
     let mut units = AccessUnits::default();
+    // diagnostics: what went out, every 5 s
+    let (mut sent, mut keys, mut bytes, mut last) = (0u32, 0u32, 0usize, std::time::Instant::now());
     let why = loop {
+        if last.elapsed() >= Duration::from_secs(5) {
+            log::info!("cast: sent {sent} frames ({keys} key, {bytes} B) in 5 s");
+            (sent, keys, bytes, last) = (0, 0, 0, std::time::Instant::now());
+        }
         if halt.load(Ordering::Acquire) {
             break None;
         }
@@ -241,6 +247,7 @@ fn pump(video: Codec, origin: u64, caster: Arc<Caster>, halt: Arc<AtomicBool>) {
         let pts = Duration::from_micros((info.presentation_time_us().max(0) as u64).saturating_sub(origin));
         let _ = video.0.release_output_buffer(b, false);
         let Some(unit) = unit else { continue };
+        (sent, keys, bytes) = (sent + 1, keys + key as u32, bytes + unit.len());
         if let Err(why) = send(&caster, |c| c.send_video(unit, key, pts)) {
             break Some(why);
         }

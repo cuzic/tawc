@@ -12,6 +12,9 @@ unverified = ["chromiacast/dangerous-unverified"]
 [dependencies]
 chromiacast = "0.3.1"
 bytes = "1"
+log = "0.4"
+# chromiacast traces through tracing; "log" sends it to logcat (no subscriber in the app)
+tracing = { version = "0.1", features = ["log"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "sync", "macros"] }
 
 [dev-dependencies]

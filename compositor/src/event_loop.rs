@@ -1087,6 +1087,12 @@ pub fn run(
         Timer::from_duration(HOUSEKEEPING_PERIOD),
         |_, _, data: &mut TawcState| {
             check_idle(data);
+            // A still screen draws nothing, and the encoder's repeat-previous-frame-after
+            // does nothing on Qualcomm's: without frames the receiver never starts, then
+            // stops acknowledging. 4 fps at least while casting.
+            if data.cast.is_some() {
+                data.needs_render = true;
+            }
             TimeoutAction::ToDuration(HOUSEKEEPING_PERIOD)
         },
     )?;
