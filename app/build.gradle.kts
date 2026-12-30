@@ -32,6 +32,8 @@ run {
 // assets. Disabling both gfxstream and libhybris-zink skips the Mesa
 // cross-build entirely. See
 // `me.phie.tawc.install.EnabledGraphicsBackends`.
+// `-PtawcCastUnverified=true`: test APKs that cast to shanocast (no device certificate). Never for a release.
+val castUnverified = project.findProperty("tawcCastUnverified") == "true"
 val explicitTawcGraphics: Set<String>? = (project.findProperty("tawcGraphics") as String?)
     ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
 val enabledGraphics: Set<String> = explicitTawcGraphics
@@ -505,7 +507,9 @@ tawcAbis.forEach { abi ->
         } else {
             cargoArgs += "--no-default-features"
         }
+        if (castUnverified) cargoArgs += listOf("--features", "cast-unverified")
         commandLine(cargoArgs)
+        inputs.property("castUnverified", castUnverified)
         inputs.files(
             "${rootProject.projectDir}/compositor/Cargo.toml",
             "${rootProject.projectDir}/compositor/Cargo.lock",

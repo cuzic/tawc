@@ -11,6 +11,9 @@ default = []
 # Android-only gfxstream bridge support. Gradle enables this when the
 # APK ships the gfxstream graphics backend.
 gfxstream = ["dep:kumquat_virtio"]
+# Test APKs only (-PtawcCastUnverified=true): cast to a receiver without a Cast
+# device certificate, such as shanocast for an emulator. Never in a release.
+cast-unverified = ["tawc_cast/unverified"]
 
 [dependencies]
 smithay = { version = "0.7", default-features = false, features = ["wayland_frontend", "renderer_gl", "desktop", "xwayland"] }

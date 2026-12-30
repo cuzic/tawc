@@ -155,7 +155,11 @@ fn connect(host: String, port: jint, v: Video) -> Result<Session, CastError> {
     let ip = host.parse().map_err(|_| CastError::BadAddress(host))?;
     let (width, height) = (v.width as i32, v.height as i32);
     let (fps, bit_rate) = (v.fps as i32, v.bit_rate as i32);
-    let caster = Caster::start(std::net::SocketAddr::new(ip, port as u16), v)
+    #[cfg(feature = "cast-unverified")]
+    let start = Caster::start_unverified_for_testing;
+    #[cfg(not(feature = "cast-unverified"))]
+    let start = Caster::start;
+    let caster = start(std::net::SocketAddr::new(ip, port as u16), v)
         .map_err(|e| CastError::Connect(e.to_string()))?;
     let origin = now_us();
     let video = encoder("video/avc", |f| {
