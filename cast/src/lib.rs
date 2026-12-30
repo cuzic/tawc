@@ -124,6 +124,13 @@ impl Caster {
                 }
                 end(&e, "stream closed".into());
             });
+            // diagnostics: what the receiver itself says (app stopped, connection closed)
+            let mut control = conn.subscribe();
+            tokio::spawn(async move {
+                while let Ok(ev) = control.recv().await {
+                    log::info!("cast: control {ev:?}");
+                }
+            });
             Ok((conn, app, session, video, audio, key_wanted, ended))
         })?;
         Ok(Self { rt, conn, app, session, video, audio, origin: Instant::now(), key_wanted, ended })

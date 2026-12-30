@@ -80,6 +80,8 @@ struct Audio {
     codec: Codec,
     clock: SampleClock,
     origin: u64,
+    /// now_us() of the last PCM in, real or silence
+    fed: u64,
 }
 
 /// CLOCK_MONOTONIC in µs: System.nanoTime's, and a Surface's frame times'.
@@ -213,7 +215,7 @@ fn connect(host: String, port: jint, v: Video) -> Result<Session, CastError> {
     })
     .and_then(|c| c.0.start().map(|()| c).map_err(|e| CastError::Encoder(e.to_string())));
     let audio = match audio {
-        Ok(codec) => Some(Audio { codec, clock: SampleClock::new(AUDIO_RATE as u32), origin }),
+        Ok(codec) => Some(Audio { codec, clock: SampleClock::new(AUDIO_RATE as u32), origin, fed: now_us() }),
         Err(e) => {
             log::warn!("cast: video only: {e}");
             None
@@ -236,6 +238,7 @@ fn pump(video: Codec, origin: u64, caster: Arc<Caster>, halt: Arc<AtomicBool>) {
         if halt.load(Ordering::Acquire) {
             break None;
         }
+        fill_silence();
         let b = match video.0.dequeue_output_buffer(Duration::from_millis(100)) {
             Ok(DequeuedOutputBufferInfoResult::Buffer(b)) => b,
             Ok(_) => continue,
@@ -268,7 +271,21 @@ fn pump(video: Codec, origin: u64, caster: Arc<Caster>, halt: Arc<AtomicBool>) {
     }
 }
 
+/// The receiver stops the mirroring app some 8 s after its audio stops
+/// (a Dongle R 4K, when a song ended): while nothing plays, send silence.
+fn fill_silence() {
+    const QUIET_US: u64 = 200_000;
+    let mut state = STATE.lock().unwrap();
+    let State::Casting(Session { audio: Some(a), caster, .. }) = &mut *state else { return };
+    let gap = now_us().saturating_sub(a.fed);
+    if gap > QUIET_US {
+        let frames = (gap.min(2 * QUIET_US) * AUDIO_RATE as u64 / 1_000_000) as usize;
+        feed(a, caster, &vec![0u8; frames * 4]);
+    }
+}
+
 fn feed(a: &mut Audio, caster: &Caster, pcm: &[u8]) {
+    a.fed = now_us();
     let mut at = 0;
     while at < pcm.len() {
         // shortcut: the encoder fell behind; the rest of this packet is lost.
