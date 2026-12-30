@@ -384,21 +384,13 @@ object NativeBridge {
 
     // --- Casting the screen (saya/SayaCastScreen.kt, compositor/src/cast_jni.rs) ---
 
-    /** Connect to a Cast receiver and open the video stream. Blocks; null
+    /** Connect to a Cast receiver, open the streams and draw the Linux windows
+     *  into the encoder, [width]x[height] (1280x720 logical). Blocks; null
      *  when casting, else why not. */
     external fun nativeCastStart(host: String, port: Int, width: Int, height: Int, fps: Int, bitRate: Int): String?
 
-    /** One H.264 access unit (Annex B); false once the cast has ended. */
-    external fun nativeCastSend(data: ByteArray, size: Int, key: Boolean, ptsUs: Long): Boolean
-
-    /** One Opus packet; false once the cast has ended. */
-    external fun nativeCastSendAudio(data: ByteArray, size: Int, ptsUs: Long): Boolean
-
-    /** True once after the receiver asked for a key frame. */
-    external fun nativeCastKeyRequest(): Boolean
-
-    /** Draw the Linux windows into [surface], [width]x[height] (1280x720 logical); null stops. Blocks until done; false when nothing will be drawn. */
-    external fun nativeCastSurface(surface: android.view.Surface?, width: Int, height: Int): Boolean
+    /** What the speaker plays (48 kHz stereo 16-bit PCM), for the cast's Opus. */
+    external fun nativeCastFeed(pcm: ByteArray, offset: Int, bytes: Int)
 
     /** Show [activityId]'s windows [zoom] times, their origin at ([x], [y]) view pixels; touch follows. */
     external fun nativeSetView(activityId: String, zoom: Float, x: Float, y: Float)
@@ -577,6 +569,15 @@ object NativeBridge {
      * rendering a second cursor into the Wayland scene. `View.setPointerIcon`
      * must run on the UI thread.
      */
+    /** Told the cast ended by itself (receiver gone, encoder failed); any thread. */
+    @Volatile var onCastEnded: ((String) -> Unit)? = null
+
+    /** Called from native when the cast ended by itself, on its encoder's thread. */
+    @JvmStatic
+    fun castEnded(why: String) {
+        onCastEnded?.invoke(why)
+    }
+
     @JvmStatic
     fun setPointerIcon(activityId: String, shape: String) {
         val type = pointerIconTypeFor(shape)

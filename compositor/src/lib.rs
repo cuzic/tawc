@@ -1421,6 +1421,15 @@ pub fn set_activity_fullscreen_from_native(activity_id: &str, fullscreen: bool) 
 /// SurfaceView. `shape` is a CSS/`cursor-shape-v1` name (`default`, `text`,
 /// `ew-resize`, …); the empty string means "hide the cursor". Kotlin owns the
 /// name → `PointerIcon` constant mapping.
+/// Reverse-JNI: the cast ended by itself (receiver gone, encoder failed).
+pub fn cast_ended_from_native(why: &str) {
+    with_native_bridge("castEnded", |env, class| {
+        let why = env.new_string(why)?;
+        env.call_static_method(class, "castEnded", "(Ljava/lang/String;)V", &[(&why).into()])?;
+        Ok(())
+    });
+}
+
 pub fn set_pointer_icon_from_native(activity_id: &str, shape: &str) {
     with_native_bridge("setPointerIcon", |env, class| {
         let id_jstr = env.new_string(activity_id)?;

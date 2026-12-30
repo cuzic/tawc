@@ -167,3 +167,82 @@ impl Caster {
         });
     }
 }
+
+/// The H.264 encoder's output as Cast wants it: every key frame carries the
+/// SPS/PPS, which the encoder gives only once, as its codec-config buffer.
+#[derive(Default)]
+pub struct AccessUnits {
+    config: Vec<u8>,
+    out: Vec<u8>,
+}
+
+impl AccessUnits {
+    /// The access unit to send, or None for a config buffer.
+    pub fn take(&mut self, data: &[u8], config: bool, key: bool) -> Option<&[u8]> {
+        if config {
+            self.config = data.to_vec();
+            return None;
+        }
+        self.out.clear();
+        if key {
+            self.out.extend_from_slice(&self.config);
+        }
+        self.out.extend_from_slice(data);
+        Some(&self.out)
+    }
+}
+
+/// Times for PCM that comes in packets: each follows the last without a
+/// gap, so they only grow, and start over at the present after a pause.
+pub struct SampleClock {
+    rate: u64,
+    next: u64,
+}
+
+impl SampleClock {
+    const GAP_US: u64 = 100_000;
+
+    pub fn new(rate: u32) -> Self {
+        Self { rate: rate as u64, next: 0 }
+    }
+
+    /// The time of `frames` frames arriving at `now_us`.
+    pub fn next(&mut self, now_us: u64, frames: u32) -> u64 {
+        if now_us.saturating_sub(self.next) > Self::GAP_US {
+            self.next = now_us;
+        }
+        let t = self.next;
+        self.next += frames as u64 * 1_000_000 / self.rate;
+        t
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_frames_carry_the_config() {
+        let mut u = AccessUnits::default();
+        let sps = [0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2];
+        assert_eq!(u.take(&sps, true, false), None);
+        let idr = [0, 0, 0, 1, 0x65, 9, 9];
+        assert_eq!(u.take(&idr, false, true).unwrap(), [&sps[..], &idr].concat());
+        let p = [0, 0, 0, 1, 0x41, 7];
+        assert_eq!(u.take(&p, false, false).unwrap(), p);
+        // A later, smaller key frame is still whole.
+        let idr2 = [0, 0, 0, 1, 0x65];
+        assert_eq!(u.take(&idr2, false, true).unwrap(), [&sps[..], &idr2].concat());
+    }
+
+    #[test]
+    fn packets_follow_each_other_and_start_over_after_a_pause() {
+        let mut c = SampleClock::new(48_000);
+        assert_eq!(c.next(1_000_000, 480), 1_000_000);
+        // Came early or a bit late: right after the last, 10 ms on.
+        assert_eq!(c.next(1_005_000, 480), 1_010_000);
+        assert_eq!(c.next(1_050_000, 480), 1_020_000);
+        // A pause longer than 100 ms: the present.
+        assert_eq!(c.next(2_000_000, 480), 2_000_000);
+    }
+}
