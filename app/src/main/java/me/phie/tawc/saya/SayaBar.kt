@@ -76,6 +76,13 @@ class SayaBar(context: Context) : LinearLayout(context) {
 
     // The tab menu is the bridge extension's page (menu.html): it lists the tabs and hands Android's items back as menu.run.
     private fun showMenu() {
+        // the menu is a page in the window, and in the mode touch on it would zoom instead
+        if (SayaZoom.on) {
+            SayaZoom.on = false
+            android.widget.Toast.makeText(context, "拡大・移動を終えました", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        SayaZoom.unzoom()
         // leave the address field, or it keeps the old text while the menu switches tabs (onActiveTab skips a focused field)
         address.clearFocus()
         context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
@@ -121,7 +128,7 @@ class SayaBar(context: Context) : LinearLayout(context) {
             "cast" -> if (SayaCastScreen.active) SayaCastScreen.stop() else SayaCastFind.pick(context)
             "zoom" -> {
                 SayaZoom.on = !SayaZoom.on
-                if (SayaZoom.on) android.widget.Toast.makeText(context, "2 本指で拡大縮小、1 本指で移動、ダブルタップで元の大きさ。終えるときはもう一度メニューから", android.widget.Toast.LENGTH_LONG).show()
+                if (SayaZoom.on) android.widget.Toast.makeText(context, "2 本指で拡大縮小、1 本指で移動、ダブルタップで元の大きさ。終えるときは ▢", android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }

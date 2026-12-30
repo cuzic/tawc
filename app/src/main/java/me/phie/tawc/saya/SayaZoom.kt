@@ -11,7 +11,8 @@ import me.phie.tawc.compositor.NativeBridge
  * zooms and pans the view of it instead of reaching Chrome — two fingers
  * pinch, one drags, a double tap goes back to 1x. The zoom stays after the
  * mode ends, and touch then goes through it (the compositor's host view,
- * NativeBridge.nativeSetView).
+ * NativeBridge.nativeSetView). The tab menu is a page in that window, so "▢"
+ * ends the mode instead of opening it, and it opens at 1x ([unzoom]).
  */
 internal object SayaZoom {
     /** Main thread's. */
@@ -20,6 +21,10 @@ internal object SayaZoom {
     private var view = ZoomView()
     private var detectors: Pair<ScaleGestureDetector, GestureDetector>? = null
     private var target: View? = null
+    private var reset: (() -> Unit)? = null
+
+    /** Back to 1x, as the tab menu opens: zoomed, its items can be off the screen. */
+    fun unzoom() { if (view != ZoomView()) reset?.invoke() }
 
     /** From the compositor Activity's touch listener: true when taken. */
     fun onTouch(v: View, activityId: String, e: MotionEvent): Boolean {
@@ -27,6 +32,7 @@ internal object SayaZoom {
         if (target !== v) {
             target = v
             fun push(next: ZoomView) { view = next; NativeBridge.nativeSetView(activityId, view.zoom, view.x, view.y) }
+            reset = { push(ZoomView()) }
             val scale = ScaleGestureDetector(v.context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScale(d: ScaleGestureDetector): Boolean {
                     push(view.scaled(d.scaleFactor, d.focusX, d.focusY, v.width, v.height)); return true
