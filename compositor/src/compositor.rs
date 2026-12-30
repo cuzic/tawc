@@ -193,6 +193,9 @@ pub struct TawcState {
     /// of truth — lib.rs sets this at startup and render.rs reads it back.
     pub output_scale: OutputScale,
 
+    /// The cast's render target, while casting (host.rs `Cast`).
+    pub cast: Option<crate::host::Cast>,
+
     /// Logical size of the advertised output. Derived from
     /// `output_physical_size` and the scale by `set_output_mode`; per-host
     /// configure sizing comes from each `OutputHost.logical_size`.
@@ -444,6 +447,7 @@ impl TawcState {
             touch_frames: HashMap::new(),
             pointer_emulation: crate::pointer_emulation::State::new(pointer_emulation),
             output_scale,
+            cast: None,
             output_logical_size: (0, 0),
             output_physical_size: (0, 0),
             text_input_state: TextInputState::new(),
@@ -661,7 +665,9 @@ impl TawcState {
         toplevel: &ToplevelSurface,
         host_id: &ActivityId,
     ) -> Option<(i32, i32)> {
-        let (w, h) = self.host_logical_size(host_id)?;
+        let size = self.host_logical_size(host_id)?;
+        // shortcut: X11 windows keep the host's size; Saya's Chrome is Wayland.
+        let (w, h) = self.cast.as_ref().map_or(size, |c| c.host.logical_size);
         if toplevel.parent().is_some() {
             // Dialogs pick their natural size, capped by bounds, and are
             // centered over their dimmed parent (placement.rs).

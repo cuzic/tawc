@@ -1,5 +1,6 @@
 package me.phie.tawc.saya
 
+import android.app.AlertDialog
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -10,7 +11,7 @@ import android.widget.Toast
 
 /**
  * "Linux の画面をキャスト…": the Chromecasts on the network (mDNS `_googlecast._tcp`, named by their TXT
- * record's fn) in [SayaCast.choose]'s list, and [SayaCastScreen] to the one chosen.
+ * record's fn) in [SayaCast.choose]'s list, then the resolution, and [SayaCastScreen] to them.
  */
 internal object SayaCastFind {
     private const val TAG = "saya"
@@ -63,12 +64,20 @@ internal object SayaCastFind {
             over = true
             runCatching { nsd.stopServiceDiscovery(discovery) }
             val (host, port) = found[name] ?: return@choose
-            SayaCastScreen.start(context, host, port) { why ->
-                main.post {
-                    val say = if (why == null) "「$name」に Linux の画面をキャストしています" else "キャストできませんでした: $why"
-                    Toast.makeText(context, say, Toast.LENGTH_SHORT).show()
+            val activity = SayaBridge.window?.get()?.takeUnless { it.isFinishing } ?: return@choose
+            val heights = SayaCastScreen.HEIGHTS
+            AlertDialog.Builder(activity)
+                .setTitle("「$name」の解像度（16:9）")
+                .setItems(heights.map { "${it * 16 / 9}×$it" }.toTypedArray()) { _, which ->
+                    SayaCastScreen.start(context, host, port, heights[which]) { why ->
+                        main.post {
+                            val say = if (why == null) "「$name」に Linux の画面をキャストしています" else "キャストできませんでした: $why"
+                            Toast.makeText(context, say, Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
-            }
+                .setNegativeButton("やめる", null)
+                .show()
         }
     }
 }

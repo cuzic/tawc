@@ -137,6 +137,15 @@ impl Drop for OutputHost {
     }
 }
 
+/// "Linux の画面をキャスト": the H.264 encoder's input Surface (cast_jni.rs) as
+/// a second render target. While it lives, toplevels are sized to it and the
+/// visible host's windows are drawn into it after each of that host's frames;
+/// the phone shows them fit-scaled. `scale` is the output scale to put back.
+pub struct Cast {
+    pub host: OutputHost,
+    pub scale: OutputScale,
+}
+
 // ---------------------------------------------------------------------------
 // Surface event channel (Android JNI → compositor thread)
 // ---------------------------------------------------------------------------
@@ -214,6 +223,14 @@ pub enum SurfaceEvent {
     UpdateLaunch { launch_id: ActivityId, sid: Option<i32>, exited: bool },
     /// The launch's splash Activity is gone.
     ReleaseLaunch { launch_id: ActivityId },
+    /// Start casting into this owned `ANativeWindow*` (0: stop). Answers
+    /// whether frames will be drawn into it.
+    Cast {
+        native_window: usize,
+        width: i32,
+        height: i32,
+        response: mpsc::Sender<bool>,
+    },
     /// Test hook: ask every attached client window to close.
     CloseAllClientsForTest { response: mpsc::Sender<usize> },
 }

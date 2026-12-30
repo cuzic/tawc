@@ -338,11 +338,6 @@
             android:name=".saya.SayaScreenService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
-        <!-- Saya: Android's screen cast to a Chromecast (saya/SayaCastScreen.kt) -->
-        <service
-            android:name=".saya.SayaCastService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
 
         <service
             android:name=".install.InstallationService"

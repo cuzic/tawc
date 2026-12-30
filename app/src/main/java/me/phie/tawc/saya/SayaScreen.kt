@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -163,36 +162,25 @@ internal object SayaScreen {
 }
 
 /** The foreground service Android wants while the screen is shared. */
-open class SayaScreenService : Service() {
+class SayaScreenService : Service() {
     companion object {
         const val EXTRA_DATA = "data"
-        private const val ACTION_STOP = "stop"
         private const val CHANNEL = "saya-screen"
+        private const val ID = 0x5a5c
     }
-
-    protected open val id = 0x5a5c
-    protected open val title = "画面を共有しています"
-    protected open fun projected(data: Intent?) = SayaScreen.projected(this, data)
-    /** The notification's 「止める」, when there is one. */
-    protected open val stop: (() -> Unit)? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { stop?.invoke(); return START_NOT_STICKY }
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "画面の共有", NotificationManager.IMPORTANCE_LOW))
         val note = Notification.Builder(this, CHANNEL)
-            .setContentTitle(title)
+            .setContentTitle("画面を共有しています")
             .setSmallIcon(me.phie.tawc.R.drawable.ic_launcher_monochrome)
             .setOngoing(true)
-            .apply {
-                if (stop != null) addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "止める", PendingIntent.getService(
-                    this@SayaScreenService, 0, Intent(this@SayaScreenService, javaClass).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)).build())
-            }
             .build()
-        ServiceCompat.startForeground(this, id, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        @Suppress("DEPRECATION") projected(intent?.getParcelableExtra(EXTRA_DATA))
+        ServiceCompat.startForeground(this, ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        @Suppress("DEPRECATION") SayaScreen.projected(this, intent?.getParcelableExtra(EXTRA_DATA))
         return START_NOT_STICKY
     }
 }

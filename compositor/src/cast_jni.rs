@@ -5,7 +5,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use jni::objects::{JByteArray, JClass, JString};
+use jni::objects::{JByteArray, JClass, JObject, JString};
 use jni::sys::{jboolean, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 
@@ -51,6 +51,46 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastStart
             log::warn!("cast: {e}");
             env.new_string(e).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
         }
+    }
+}
+
+/// Have the compositor draw the visible windows into `surface` (the
+/// encoder's input), width x height, sized 1280x720 logical; null stops it.
+/// Returns once the compositor has taken it or let go: false when it will
+/// not draw (no compositor, no EGL surface).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastSurface(
+    env: JNIEnv,
+    _class: JClass,
+    surface: JObject,
+    width: jint,
+    height: jint,
+) -> jboolean {
+    let window = if surface.is_null() {
+        0
+    } else if width <= 0 || height <= 0 {
+        return JNI_FALSE;
+    } else {
+        // SAFETY: a live android.view.Surface; this takes a reference the compositor owns.
+        let w = unsafe { ndk_sys::ANativeWindow_fromSurface(env.get_raw(), surface.as_raw()) };
+        if w.is_null() {
+            return JNI_FALSE;
+        }
+        w as usize
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let event = crate::host::SurfaceEvent::Cast { native_window: window, width, height, response: tx };
+    if !crate::host::send_surface_event(event) {
+        if window != 0 {
+            // SAFETY: the reference taken above, never handed over.
+            unsafe { ndk_sys::ANativeWindow_release(window as *mut _) };
+        }
+        return JNI_FALSE;
+    }
+    // Waiting, so the encoder's Surface is not released while being drawn into.
+    match rx.recv_timeout(Duration::from_secs(2)) {
+        Ok(true) => JNI_TRUE,
+        _ => JNI_FALSE,
     }
 }
 

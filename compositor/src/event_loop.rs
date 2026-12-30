@@ -1324,7 +1324,7 @@ fn render_visible_host(data: &mut TawcState) -> bool {
     let Some(mut host) = data.hosts.remove(&id) else {
         return false;
     };
-    let rendered = match render::render_frame(data, &mut host) {
+    let rendered = match render::render_frame(data, &mut host, &id) {
         Ok(()) => true,
         Err(e) => {
             error!("Render error on host {}: {}", id, e);
@@ -1332,6 +1332,14 @@ fn render_visible_host(data: &mut TawcState) -> bool {
         }
     };
     data.hosts.insert(id.clone(), host);
+    if let Some(mut cast) = data.cast.take() {
+        if cast.host.egl_surface.is_some() {
+            if let Err(e) = render::render_frame(data, &mut cast.host, &id) {
+                error!("cast: render: {e}");
+            }
+        }
+        data.cast = Some(cast);
+    }
 
     if rendered {
         data.frame_count += 1;
@@ -1515,8 +1523,13 @@ fn handle_surface_event(
             }
             data.sync_desktop_hosts();
         }
-        SurfaceEvent::OutputScaleChanged { scale } => {
-            apply_output_scale(data, OutputScale::new(scale));
+        SurfaceEvent::OutputScaleChanged { scale } => match data.cast.as_mut() {
+            // Put back when the cast ends.
+            Some(cast) => cast.scale = OutputScale::new(scale),
+            None => apply_output_scale(data, OutputScale::new(scale)),
+        },
+        SurfaceEvent::Cast { native_window, width, height, response } => {
+            let _ = response.send(set_cast(data, native_window as *mut c_void, width, height));
         }
         SurfaceEvent::OutputRefreshChanged { mhz } => {
             data.set_output_refresh_mhz(mhz);
@@ -1573,6 +1586,35 @@ fn handle_surface_event(
             let _ = response.send(closed);
         }
     }
+}
+
+/// The cast's logical height: pages lay out at 1280x720 whatever its resolution.
+const CAST_LOGICAL_HEIGHT: f64 = 720.0;
+
+/// Start casting into `native_window` (owned), or stop with null. While
+/// casting the output scale makes the cast's size 1280x720 logical, so
+/// clients draw at its resolution; the old scale comes back after.
+fn set_cast(state: &mut TawcState, native_window: *mut c_void, width: i32, height: i32) -> bool {
+    let old = state.cast.take();
+    let back = old.as_ref().map_or(state.output_scale, |c| c.scale);
+    drop(old);
+    let scale = if native_window.is_null() {
+        back
+    } else {
+        let scale = OutputScale::new(height as f64 / CAST_LOGICAL_HEIGHT);
+        let mut host = OutputHost::new("cast".into(), native_window, width, height, scale);
+        if let Some(render) = state.render.get() {
+            render.attach_host_surface(&mut host);
+        }
+        state.cast = Some(crate::host::Cast { host, scale: back });
+        scale
+    };
+    apply_output_scale(state, scale);
+    // apply_output_scale skips an unchanged scale; the sizes changed anyway.
+    reconfigure_all_toplevels(state);
+    state.needs_render = true;
+    info!("cast: {}x{}", width, height);
+    state.cast.as_ref().is_some_and(|c| c.host.egl_surface.is_some())
 }
 
 fn apply_output_scale(state: &mut TawcState, scale: OutputScale) {

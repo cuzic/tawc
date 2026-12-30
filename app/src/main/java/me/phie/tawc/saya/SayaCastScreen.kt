@@ -1,38 +1,32 @@
 package me.phie.tawc.saya
 
-import android.app.Activity
 import android.content.Context
-import android.content.Intent
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
-import android.util.DisplayMetrics
 import android.util.Log
-import android.view.Display
 import me.phie.tawc.compositor.NativeBridge
 import java.nio.ByteBuffer
 
 /**
- * Android's screen (Saya's, so the Linux desktop) cast to a Chromecast
- * without Chrome: MediaProjection draws into MediaCodec's H.264 encoder,
- * what tawc-audio plays goes into an Opus one ([CastAudio]), and each
- * access unit goes to compositor/src/cast_jni.rs (Cast Streaming, the
- * `tawc_cast` crate). One cast at a time. Both streams' times count from
- * [origin] on System.nanoTime's clock, which a Surface's frames use.
+ * The Linux windows cast to a Chromecast without Chrome, in 16:9: the
+ * compositor sizes them to 1280x720 (logical) and draws them into
+ * MediaCodec's H.264 encoder (nativeCastSurface; the phone shows them
+ * fit-scaled meanwhile), what tawc-audio plays goes into an Opus one
+ * ([CastAudio]), and each access unit goes to compositor/src/cast_jni.rs
+ * (Cast Streaming, the `tawc_cast` crate). One cast at a time. Both streams'
+ * times count from [origin] on System.nanoTime's clock, which a Surface's
+ * frames use.
  */
 internal object SayaCastScreen {
     private const val TAG = "saya"
-    private const val MAX_SIDE = 1280
     private const val FPS = 30
-    // shortcut: fixed, as tawc_cast's; upgrade with its congestion control.
-    private const val BIT_RATE = 4_000_000
+
+    /** The resolutions offered, by height; 16:9. */
+    val HEIGHTS = listOf(720, 1080)
 
     private val handler by lazy { Handler(HandlerThread("saya-cast-enc").apply { start() }.looper) }
 
@@ -41,65 +35,32 @@ internal object SayaCastScreen {
         private set
 
     // The cast thread's.
-    private lateinit var app: Context
-    private var host = ""
-    private var port = 0
     private var done: ((String?) -> Unit)? = null
-    private var projection: MediaProjection? = null
     private var codec: MediaCodec? = null
-    private var display: VirtualDisplay? = null
+    private var drawing = false
     private val units = AccessUnits()
     private var origin = 0L
     private var audio: CastAudio? = null
 
-    /** Cast the screen to the receiver at [host]:[port] after Android's consent. [done]: once, on the cast thread: null when casting, else why not. */
-    fun start(context: Context, host: String, port: Int, done: (String?) -> Unit) = handler.post {
+    /** Cast [height]p to the receiver at [host]:[port]. [done]: once, on the cast thread: null when casting, else why not. */
+    fun start(context: Context, host: String, port: Int, height: Int, done: (String?) -> Unit) = handler.post {
         if (active) return@post done("already casting")
         active = true
-        app = context.applicationContext
-        this.host = host
-        this.port = port
         this.done = done
-        SayaPickActivity.project(app) { data ->
-            if (data == null) handler.post { stop("refused") }
-            else runCatching { app.startForegroundService(Intent(app, SayaCastService::class.java).putExtra(SayaScreenService.EXTRA_DATA, data)) }
-                .onFailure { Log.w(TAG, "cast: no service", it); handler.post { stop("no service") } }
-        }
-    }
-
-    /** From [SayaCastService], once in the foreground. */
-    fun projected(service: SayaScreenService, data: Intent?) = handler.post {
-        val p = data?.let { runCatching { service.getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, it) }.getOrNull() }
-        if (p == null || !active || projection != null) {
-            p?.stop()
-            if (projection == null) stop("no projection")
-            return@post
-        }
-        projection = p
-        p.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() {
-                handler.post { if (projection === p) stop("projection stopped") }
-            }
-        }, handler)
-        runCatching { begin(p) }.onFailure {
+        runCatching { begin(host, port, height * 16 / 9, height) }.onFailure {
             Log.w(TAG, "cast: no encoder", it)
             stop("no encoder")
         }
     }
 
-    private fun begin(p: MediaProjection) {
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION") // the newer WindowMetrics need API 30
-        app.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(metrics)
-        val scale = minOf(1f, MAX_SIDE.toFloat() / maxOf(metrics.widthPixels, metrics.heightPixels))
-        // Encoders want multiples of 16. shortcut: the size of the moment it starts, as SayaScreen.
-        val width = (metrics.widthPixels * scale).toInt() and 15.inv()
-        val height = (metrics.heightPixels * scale).toInt() and 15.inv()
-        NativeBridge.nativeCastStart(host, port, width, height, FPS, BIT_RATE)?.let { return stop(it) }
+    private fun begin(host: String, port: Int, width: Int, height: Int) {
+        // shortcut: fixed, as tawc_cast's; upgrade with its congestion control.
+        val bitRate = if (height > 720) 8_000_000 else 4_000_000
+        NativeBridge.nativeCastStart(host, port, width, height, FPS, bitRate)?.let { return stop(it) }
         origin = System.nanoTime() / 1000
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
+            setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
             // A key frame a second until the receiver catches up; Cast can't take B frames.
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
@@ -136,7 +97,8 @@ internal object SayaCastScreen {
         c.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         val surface = c.createInputSurface()
         c.start()
-        display = p.createVirtualDisplay("saya-cast", width, height, metrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, handler)
+        drawing = true
+        if (!NativeBridge.nativeCastSurface(surface, width, height)) return stop("no compositor")
         audio = runCatching { CastAudio(origin) }.onFailure { Log.w(TAG, "cast: no Opus encoder, video only", it) }.getOrNull()
             ?.also { a -> me.phie.tawc.audio.speakerTap = a::feed }
         Log.i(TAG, "cast: ${width}x$height to $host:$port")
@@ -144,7 +106,7 @@ internal object SayaCastScreen {
         done = null
     }
 
-    /** Stop casting, from the menu or the notification. */
+    /** Stop casting, from the menu. */
     fun stop() = handler.post { if (active) stop("stopped") }
 
     private fun stop(why: String) {
@@ -152,15 +114,13 @@ internal object SayaCastScreen {
         active = false
         done?.invoke(why)
         done = null
-        display?.release()
-        display = null
+        // Before the encoder goes: the compositor stops drawing into its Surface.
+        if (drawing) { drawing = false; NativeBridge.nativeCastSurface(null, 0, 0) }
         codec?.let { runCatching { it.stop() }; it.release() }
         codec = null
         me.phie.tawc.audio.speakerTap = null
         audio?.close()
         audio = null
-        projection?.let { projection = null; it.stop() }
-        if (::app.isInitialized) app.stopService(Intent(app, SayaCastService::class.java))
         // Blocks while the receiver closes its app.
         Thread { NativeBridge.nativeCastStop() }.start()
     }
@@ -261,12 +221,4 @@ internal class SampleClock(private val rate: Int) {
     private companion object {
         const val GAP_US = 100_000L
     }
-}
-
-/** The foreground service while casting. */
-class SayaCastService : SayaScreenService() {
-    override val id = 0x5a5d
-    override val title = "画面をキャストしています"
-    override fun projected(data: Intent?) = SayaCastScreen.projected(this, data)
-    override val stop: (() -> Unit)? = { SayaCastScreen.stop() }
 }

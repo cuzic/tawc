@@ -397,6 +397,9 @@ object NativeBridge {
     /** True once after the receiver asked for a key frame. */
     external fun nativeCastKeyRequest(): Boolean
 
+    /** Draw the Linux windows into [surface], [width]x[height] (1280x720 logical); null stops. Blocks until done; false when nothing will be drawn. */
+    external fun nativeCastSurface(surface: android.view.Surface?, width: Int, height: Int): Boolean
+
     /** Stop casting. Blocks; idempotent. */
     external fun nativeCastStop()
 

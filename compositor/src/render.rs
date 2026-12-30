@@ -40,7 +40,7 @@ use smithay::utils::{Buffer as BufferCoord, Physical, Rectangle, Scale, Size, Tr
 use crate::compositor::TawcState;
 use crate::egl_android::AndroidNativeSurface;
 use crate::gl_import::AhbTextureImporter;
-use crate::host::OutputHost;
+use crate::host::{ActivityId, OutputHost};
 use crate::placement::Layout;
 use crate::scale::OutputScale;
 use crate::wlegl::{wlegl_buffer_data, BufferOrigin};
@@ -678,6 +678,7 @@ fn draw_elements(
 pub fn render_frame(
     state: &mut TawcState,
     host: &mut OutputHost,
+    windows_of: &ActivityId,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let egl_surface = host
         .egl_surface
@@ -695,7 +696,7 @@ pub fn render_frame(
     let tint_enabled = TINT_BUFFERS_BY_TYPE.load(Ordering::Relaxed);
     // Front to back, as `draw_render_elements` expects.
     let mut elements: Vec<TawcRenderElement> = Vec::new();
-    if let Some(space) = state.desktop.host_space(&host.activity_id) {
+    if let Some(space) = state.desktop.host_space(windows_of) {
         let layout = Layout::new(space, Size::from(host.logical_size));
         for (i, entry) in layout.entries.iter().enumerate().rev() {
             let placement = entry.placement;
