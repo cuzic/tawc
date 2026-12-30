@@ -22,6 +22,12 @@ internal object SayaCastFind {
         val waiting = ArrayDeque<NsdServiceInfo>()
         var resolving = false
         var over = false
+        // Tests on an emulator, where mDNS doesn't get through its NAT: `adb push` a "host:port" to
+        // Android/data/<app>/files/cast-receiver, and that receiver is listed too.
+        // unreadable (a folder adb made before the app did) is no reason to fail the cast menu
+        runCatching { context.getExternalFilesDir(null)?.resolve("cast-receiver")?.takeIf { it.isFile }?.readText() }
+            .getOrNull()?.trim()?.split(':')?.takeIf { it.size == 2 }
+            ?.let { (h, p) -> p.toIntOrNull()?.let { found["テスト受信機 $h"] = h to it } }
 
         // Before API 34 a second resolve at once fails: one at a time.
         fun next() {
