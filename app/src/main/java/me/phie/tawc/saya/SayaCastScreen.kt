@@ -1,12 +1,14 @@
 package me.phie.tawc.saya
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.util.Log
 import me.phie.tawc.compositor.NativeBridge
 import java.nio.ByteBuffer
@@ -19,7 +21,8 @@ import java.nio.ByteBuffer
  * ([CastAudio]), and each access unit goes to compositor/src/cast_jni.rs
  * (Cast Streaming, the `tawc_cast` crate). One cast at a time. Both streams'
  * times count from [origin] on System.nanoTime's clock, which a Surface's
- * frames use.
+ * frames use. Saya turns landscape meanwhile, so the 16:9 picture fills
+ * the phone too.
  */
 internal object SayaCastScreen {
     private const val TAG = "saya"
@@ -41,6 +44,10 @@ internal object SayaCastScreen {
     private val units = AccessUnits()
     private var origin = 0L
     private var audio: CastAudio? = null
+
+    private val main = Handler(Looper.getMainLooper())
+    /** The Activity turned landscape and its orientation before; main thread's. */
+    private var turned: Pair<java.lang.ref.WeakReference<android.app.Activity>, Int>? = null
 
     /** Cast [height]p to the receiver at [host]:[port]. [done]: once, on the cast thread: null when casting, else why not. */
     fun start(context: Context, host: String, port: Int, height: Int, done: (String?) -> Unit) = handler.post {
@@ -101,6 +108,11 @@ internal object SayaCastScreen {
         if (!NativeBridge.nativeCastSurface(surface, width, height)) return stop("no compositor")
         audio = runCatching { CastAudio(origin) }.onFailure { Log.w(TAG, "cast: no Opus encoder, video only", it) }.getOrNull()
             ?.also { a -> me.phie.tawc.audio.speakerTap = a::feed }
+        main.post {
+            val a = SayaBridge.window?.get() ?: return@post
+            if (turned == null) turned = java.lang.ref.WeakReference(a) to a.requestedOrientation
+            a.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
         Log.i(TAG, "cast: ${width}x$height to $host:$port")
         done?.invoke(null)
         done = null
@@ -121,6 +133,7 @@ internal object SayaCastScreen {
         me.phie.tawc.audio.speakerTap = null
         audio?.close()
         audio = null
+        main.post { turned?.let { (a, was) -> a.get()?.requestedOrientation = was }; turned = null }
         // Blocks while the receiver closes its app.
         Thread { NativeBridge.nativeCastStop() }.start()
     }
