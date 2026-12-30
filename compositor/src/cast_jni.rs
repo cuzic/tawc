@@ -1,0 +1,105 @@
+//! JNI glue for "cast the Linux screen" (the `tawc_cast` crate): the app's
+//! MediaCodec hands H.264 access units here (saya/SayaCastScreen.kt).
+//! One cast per process. `nativeCastStart` blocks while it connects.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use jni::objects::{JByteArray, JClass, JString};
+use jni::sys::{jboolean, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
+use jni::JNIEnv;
+
+use tawc_cast::{Caster, Video};
+
+static CASTER: Mutex<Option<Caster>> = Mutex::new(None);
+
+fn start(env: &mut JNIEnv, host: &JString, port: jint, v: Video) -> Result<(), String> {
+    if CASTER.lock().unwrap().is_some() {
+        return Err("already casting".into());
+    }
+    let host: String = env.get_string(host).map_err(|e| e.to_string())?.into();
+    let ip = host.parse().map_err(|_| format!("bad address {host}"))?;
+    // Not under the lock: connecting takes seconds.
+    let caster = Caster::start(std::net::SocketAddr::new(ip, port as u16), v).map_err(|e| e.to_string())?;
+    let mut slot = CASTER.lock().unwrap();
+    if slot.is_some() {
+        caster.stop();
+        return Err("already casting".into());
+    }
+    *slot = Some(caster);
+    Ok(())
+}
+
+/// Connect to the receiver at host:port and open the video stream. Null
+/// when casting, else why not.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastStart(
+    mut env: JNIEnv,
+    _class: JClass,
+    host: JString,
+    port: jint,
+    width: jint,
+    height: jint,
+    fps: jint,
+    bit_rate: jint,
+) -> jstring {
+    crate::init_native_logging();
+    let v = Video { width: width as u32, height: height as u32, fps: fps as u32, bit_rate: bit_rate as u32 };
+    match start(&mut env, &host, port, v) {
+        Ok(()) => std::ptr::null_mut(),
+        Err(e) => {
+            log::warn!("cast: {e}");
+            env.new_string(e).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+        }
+    }
+}
+
+/// One access unit (Annex B, SPS/PPS before a key frame). False when the
+/// cast has ended or failed: the app then stops.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastSend(
+    env: JNIEnv,
+    _class: JClass,
+    data: JByteArray,
+    size: jint,
+    key: jboolean,
+    pts_us: jlong,
+) -> jboolean {
+    let slot = CASTER.lock().unwrap();
+    let Some(c) = slot.as_ref() else { return JNI_FALSE };
+    if let Some(why) = c.ended() {
+        log::info!("cast: ended: {why}");
+        return JNI_FALSE;
+    }
+    let mut buf = vec![0i8; size.max(0) as usize];
+    if env.get_byte_array_region(&data, 0, &mut buf).is_err() {
+        return JNI_FALSE;
+    }
+    // SAFETY: i8 and u8 have the same layout.
+    let bytes = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len()) };
+    match c.send_video(bytes, key == JNI_TRUE, Duration::from_micros(pts_us.max(0) as u64)) {
+        Ok(()) => JNI_TRUE,
+        Err(e) => {
+            log::warn!("cast: send: {e}");
+            JNI_FALSE
+        }
+    }
+}
+
+/// True once after the receiver asked for a key frame.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastKeyRequest(_env: JNIEnv, _class: JClass) -> jboolean {
+    match CASTER.lock().unwrap().as_ref() {
+        Some(c) if c.take_key_request() => JNI_TRUE,
+        _ => JNI_FALSE,
+    }
+}
+
+/// Stop the receiver's mirroring app and close everything. Idempotent; blocks.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastStop(_env: JNIEnv, _class: JClass) {
+    let caster = CASTER.lock().unwrap().take();
+    if let Some(c) = caster {
+        c.stop();
+    }
+}

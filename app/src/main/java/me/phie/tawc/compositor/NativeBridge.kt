@@ -382,6 +382,21 @@ object NativeBridge {
     /** Agent status JSON; `{"state":"stopped"}` if nothing ever ran. */
     external fun nativeRemoteStatus(): String
 
+    // --- Casting the screen (saya/SayaCastScreen.kt, compositor/src/cast_jni.rs) ---
+
+    /** Connect to a Cast receiver and open the video stream. Blocks; null
+     *  when casting, else why not. */
+    external fun nativeCastStart(host: String, port: Int, width: Int, height: Int, fps: Int, bitRate: Int): String?
+
+    /** One H.264 access unit (Annex B); false once the cast has ended. */
+    external fun nativeCastSend(data: ByteArray, size: Int, key: Boolean, ptsUs: Long): Boolean
+
+    /** True once after the receiver asked for a key frame. */
+    external fun nativeCastKeyRequest(): Boolean
+
+    /** Stop casting. Blocks; idempotent. */
+    external fun nativeCastStop()
+
     // --- Reverse JNI: Compositor → Android (called from compositor thread) ---
 
     /** Called from native when a Wayland client enables text input. */

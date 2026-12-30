@@ -27,6 +27,7 @@ mod host;
 mod pointer_emulation;
 mod protocol;
 mod remote_jni;
+mod cast_jni;
 mod wlegl;
 mod clipboard;
 mod compositor;
@@ -187,7 +188,8 @@ fn init_native_logging() {
     // threads (`ando-*`) instead unwind into their per-connection
     // `catch_unwind` — a malformed request must not take down the app.
     // Remote access (`tawc-remote*`) likewise: tokio contains a panic to
-    // its task, and the agent thread catches the rest.
+    // its task, and the agent thread catches the rest. Casting's tokio
+    // workers (`saya-cast`) the same.
     static PANIC_HOOK: OnceLock<()> = OnceLock::new();
     PANIC_HOOK.get_or_init(|| {
         std::panic::set_hook(Box::new(|info| {
@@ -201,7 +203,7 @@ fn init_native_logging() {
             let thread = std::thread::current();
             let name = thread.name().unwrap_or("<unnamed>");
             log::error!("panic in thread {} at {}: {}", name, location, msg);
-            if !name.starts_with("ando-") && !name.starts_with("tawc-remote") {
+            if !name.starts_with("ando-") && !name.starts_with("tawc-remote") && !name.starts_with("saya-cast") {
                 std::process::abort();
             }
         }));

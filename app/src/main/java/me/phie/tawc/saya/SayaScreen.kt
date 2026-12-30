@@ -162,12 +162,15 @@ internal object SayaScreen {
 }
 
 /** The foreground service Android wants while the screen is shared. */
-class SayaScreenService : Service() {
+open class SayaScreenService : Service() {
     companion object {
         const val EXTRA_DATA = "data"
         private const val CHANNEL = "saya-screen"
-        private const val ID = 0x5a5c
     }
+
+    protected open val id = 0x5a5c
+    protected open val title = "画面を共有しています"
+    protected open fun projected(data: Intent?) = SayaScreen.projected(this, data)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -175,12 +178,12 @@ class SayaScreenService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "画面の共有", NotificationManager.IMPORTANCE_LOW))
         val note = Notification.Builder(this, CHANNEL)
-            .setContentTitle("画面を共有しています")
+            .setContentTitle(title)
             .setSmallIcon(me.phie.tawc.R.drawable.ic_launcher_monochrome)
             .setOngoing(true)
             .build()
-        ServiceCompat.startForeground(this, ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        @Suppress("DEPRECATION") SayaScreen.projected(this, intent?.getParcelableExtra(EXTRA_DATA))
+        ServiceCompat.startForeground(this, id, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        @Suppress("DEPRECATION") projected(intent?.getParcelableExtra(EXTRA_DATA))
         return START_NOT_STICKY
     }
 }
