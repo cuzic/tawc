@@ -490,8 +490,9 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     // back in portrait. shortcut: Android doesn't report transient bars, so
     // the Saya bar can't follow them; a scroll-up reveal like Android Chrome's
     // would need the page's scroll from the bridge.
-    private fun immersive() =
-        compositorFullscreen || resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Not while casting: the cast turns the phone landscape, and only the bar's "▢" can stop it.
+    private fun immersive() = compositorFullscreen ||
+        (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && !me.phie.tawc.saya.SayaCastScreen.active)
 
     /** Also a keyboard cover folding away or back (`keyboardHidden`): re-ask,
      *  so the on-screen keyboard follows it ([physicalKeyboardInUse]). */
