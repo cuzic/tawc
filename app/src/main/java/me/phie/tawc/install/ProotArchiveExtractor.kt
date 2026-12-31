@@ -89,8 +89,9 @@ internal object ProotArchiveExtractor {
      * yields entries (null = end) and [data] reads the current entry's
      * bytes. Lets [DistroImporter] interpose its allowlist and digest
      * on a stream that keeps every containment check here. [fs] is
-     * injectable for JVM tests; [preserveMtime] restores file and dir
-     * mtimes (symlinks keep the extract time). [roots], when set,
+     * injectable for JVM tests. File and dir mtimes are kept, as `tar`
+     * keeps them (symlinks keep the extract time; notes/installation.md
+     * "Extracted mtimes"). [roots], when set,
      * narrows containment from [destDir] to those top-level children
      * of it, so a symlink can't steer a write onto a sibling such as
      * the slot's `metadata.json`. [restoreXattrs] sets `user.*` xattrs
@@ -103,7 +104,6 @@ internal object ProotArchiveExtractor {
         stripPrefix: String?,
         onLine: (String) -> Unit,
         fs: FsOps = AndroidFsOps,
-        preserveMtime: Boolean = false,
         roots: List<String>? = null,
         restoreXattrs: Boolean = false,
     ) {
@@ -181,7 +181,7 @@ internal object ProotArchiveExtractor {
                         // mode as a marker — treat as 0755).
                         val mode = entry.mode and MODE_MASK
                         deferredDirModes += target to (if (mode == 0) MODE_0755 else mode)
-                        if (preserveMtime) deferredDirMtimes += target to entry.modTime.time
+                        deferredDirMtimes += target to entry.modTime.time
                         chmodSafe(target, MODE_0700)
                         xattrs(entry, target)
                     }
@@ -248,7 +248,7 @@ internal object ProotArchiveExtractor {
                         }
                         xattrs(entry, target)
                         chmodSafe(target, entry.mode and MODE_MASK)
-                        if (preserveMtime) target.setLastModified(entry.modTime.time)
+                        target.setLastModified(entry.modTime.time)
                     }
                     else -> {
                         // Character/block devices, FIFOs, etc. — Arch

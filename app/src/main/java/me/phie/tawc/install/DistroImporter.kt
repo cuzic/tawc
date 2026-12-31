@@ -461,7 +461,6 @@ internal object DistroImporter {
                 stripPrefix = null,
                 onLine = log,
                 fs = fs,
-                preserveMtime = true,
                 roots = DistroArchive.ROOTS,
                 restoreXattrs = true,
             )
@@ -540,7 +539,6 @@ internal object DistroImporter {
                 stripPrefix = null,
                 onLine = log,
                 fs = fs,
-                preserveMtime = true,
                 roots = DistroArchive.ROOTS,
                 restoreXattrs = true,
             )

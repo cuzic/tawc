@@ -415,6 +415,17 @@ The downloaded tarball persists in `cache/install/` across runs; the
 rootfs itself does not — every install is a fresh extraction, by
 construction.
 
+### Extracted mtimes
+
+`ProotArchiveExtractor` keeps the archived file and dir mtimes, as
+`toybox tar` does for the chroot method. Debian's debuerreotype rootfs
+ships its build-day `/var/lib/apt/lists` (security and updates
+`InRelease` valid for a week). Stamped with the extract time, apt sent
+that time as `If-Modified-Since`, the mirror answered 304, and the
+expired indexes stayed: `apt-get update` failed on every Debian
+install from an image over a week old. With the archived mtimes the
+mirror sends fresh ones. `ProotArchiveExtractorMtimeTest` guards it.
+
 [BootstrapCache] enforces a 7-day idle TTL on top of `cacheDir`. Without
 that, Android only evicts under storage pressure (or when the user hits
 "Clear Cache" in app info), so a 200 MB tarball can squat indefinitely
