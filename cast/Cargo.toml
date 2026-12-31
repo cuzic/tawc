@@ -20,3 +20,7 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "time", "sy
 [dev-dependencies]
 openh264 = "0.6"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# As compositor/Cargo.toml's: an LG webOS TV's X.509 v1 certificate.
+[patch.crates-io]
+chromiacast = { git = "https://github.com/cuzic/chromiacast", rev = "d6aa9c6fbc183fc5b0a710157014aa87e95ec77a" }

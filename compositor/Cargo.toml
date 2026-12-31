@@ -74,3 +74,5 @@ cc = "1.0"
 # The actual repo + commit pin lives in deps/deps.list.
 [patch.crates-io]
 smithay = { path = "deps/smithay" }
+# Accepts a receiver's X.509 v1 certificate (an LG webOS TV's); upstream has no such release yet.
+chromiacast = { git = "https://github.com/cuzic/chromiacast", rev = "d6aa9c6fbc183fc5b0a710157014aa87e95ec77a" }

@@ -18,7 +18,7 @@ use ndk::media::media_codec::{
 };
 use ndk::media::media_format::MediaFormat;
 
-use tawc_cast::{AccessUnits, Caster, SampleClock, Video};
+use tawc_cast::{AccessUnits, AudioCodec, Caster, SampleClock, Video};
 
 /// The one cast of the process.
 enum State {
@@ -82,6 +82,15 @@ struct Audio {
     origin: u64,
     /// now_us() of the last PCM in, real or silence
     fed: u64,
+    /// AAC goes out with an ADTS header: an LG webOS TV played raw AAC silent.
+    /// shortcut: not yet heard on a Dongle R 4K, which played raw AAC; check it there.
+    adts: bool,
+}
+
+/// The 7-byte ADTS header of one AAC-LC frame, 48 kHz stereo, `len` bytes.
+fn adts(len: usize) -> [u8; 7] {
+    let n = len + 7;
+    [0xFF, 0xF1, 0x4C, 0x80 | (n >> 11) as u8, (n >> 3) as u8, ((n & 7) << 5) as u8 | 0x1F, 0xFC]
 }
 
 /// CLOCK_MONOTONIC in µs: System.nanoTime's, and a Surface's frame times'.
@@ -90,6 +99,13 @@ fn now_us() -> u64 {
     // SAFETY: a valid timespec to fill.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t) };
     t.tv_sec as u64 * 1_000_000 + t.tv_nsec as u64 / 1_000
+}
+
+/// What tawc-audio plays, as either codec takes it.
+fn audio_format(f: &mut MediaFormat) {
+    f.set_i32("sample-rate", AUDIO_RATE);
+    f.set_i32("channel-count", 2);
+    f.set_i32("bitrate", 128_000);
 }
 
 fn encoder(mime: &str, set: impl FnOnce(&mut MediaFormat)) -> Result<Codec, CastError> {
@@ -168,6 +184,8 @@ fn connect(host: String, port: jint, v: Video) -> Result<Session, CastError> {
         f.set_i32("color-format", COLOR_FORMAT_SURFACE);
         f.set_i32("bitrate", bit_rate);
         f.set_i32("frame-rate", fps);
+        // Scrolling made 50 frames a second of a 30 one: the encoder drops what is over.
+        f.set_f32("max-fps-to-encoder", fps as f32);
         // A key frame a second until the receiver catches up; Cast can't take B frames.
         f.set_i32("i-frame-interval", 1);
         f.set_i32("max-bframes", 0);
@@ -210,16 +228,22 @@ fn connect(host: String, port: jint, v: Video) -> Result<Session, CastError> {
             return Err(CastError::Encoder(e.to_string()));
         }
     };
-    // AAC as Android's own cast sends it: a Dongle R 4K played Opus far quieter.
-    let audio = encoder("audio/mp4a-latm", |f| {
-        f.set_i32("aac-profile", 2); // LC
-        f.set_i32("sample-rate", AUDIO_RATE);
-        f.set_i32("channel-count", 2);
-        f.set_i32("bitrate", 128_000);
-    })
+    // The codec the receiver took (tawc_cast's AUDIO).
+    let aac = caster.audio_codec() == Some(AudioCodec::Aac);
+    let audio = match caster.audio_codec() {
+        Some(AudioCodec::Aac) => encoder("audio/mp4a-latm", |f| {
+            f.set_i32("aac-profile", 2); // LC
+            audio_format(f);
+        }),
+        Some(AudioCodec::Opus) => encoder("audio/opus", audio_format),
+        // AudioCodec is non_exhaustive; AUDIO offers only these two.
+        Some(c) => Err(CastError::Encoder(format!("{c:?} not offered"))),
+        None => Err(CastError::Encoder("the receiver took no audio".into())),
+    };
+    let audio = audio
     .and_then(|c| c.0.start().map(|()| c).map_err(|e| CastError::Encoder(e.to_string())));
     let audio = match audio {
-        Ok(codec) => Some(Audio { codec, clock: SampleClock::new(AUDIO_RATE as u32), origin, fed: now_us() }),
+        Ok(codec) => Some(Audio { codec, clock: SampleClock::new(AUDIO_RATE as u32), origin, fed: now_us(), adts: aac }),
         Err(e) => {
             log::warn!("cast: video only: {e}");
             None
@@ -234,9 +258,10 @@ fn pump(video: Codec, origin: u64, caster: Arc<Caster>, halt: Arc<AtomicBool>) {
     let mut units = AccessUnits::default();
     // diagnostics: what went out, every 5 s
     let (mut sent, mut keys, mut bytes, mut last) = (0u32, 0u32, 0usize, std::time::Instant::now());
+    let mut rate = caster.bit_rate();
     let why = loop {
         if last.elapsed() >= Duration::from_secs(5) {
-            log::info!("cast: sent {sent} frames ({keys} key, {bytes} B) in 5 s");
+            log::info!("cast: sent {sent} frames ({keys} key, {bytes} B) in 5 s at {rate} bit/s");
             (sent, keys, bytes, last) = (0, 0, 0, std::time::Instant::now());
         }
         if halt.load(Ordering::Acquire) {
@@ -263,6 +288,13 @@ fn pump(video: Codec, origin: u64, caster: Arc<Caster>, halt: Arc<AtomicBool>) {
         if caster.take_key_request() {
             let mut p = MediaFormat::new();
             p.set_i32("request-sync", 0);
+            let _ = video.0.set_parameters(p);
+        }
+        // What the receiver keeps up with (tawc_cast's RateControl).
+        if caster.bit_rate() != rate {
+            rate = caster.bit_rate();
+            let mut p = MediaFormat::new();
+            p.set_i32("video-bitrate", rate as i32);
             let _ = video.0.set_parameters(p);
         }
     };
@@ -320,7 +352,12 @@ fn feed(a: &mut Audio, caster: &Caster, pcm: &[u8]) {
             let data = &b.buffer()[at..at + info.size() as usize];
             let pts = Duration::from_micros((info.presentation_time_us().max(0) as u64).saturating_sub(a.origin));
             // A failed send is the video's to notice.
-            let _ = send(caster, |c| c.send_audio(data, pts));
+            if a.adts {
+                let framed = [&adts(data.len())[..], data].concat();
+                let _ = send(caster, |c| c.send_audio(&framed, pts));
+            } else {
+                let _ = send(caster, |c| c.send_audio(data, pts));
+            }
         }
         let _ = a.codec.0.release_output_buffer(b, false);
     }

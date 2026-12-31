@@ -424,8 +424,7 @@ dependencies = [
 [[package]]
 name = "chromiacast"
 version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3656a0c01a1fcbf327b3d9af9559c821860653e0c55e81bd013dc21355b7349d"
+source = "git+https://github.com/cuzic/chromiacast?rev=d6aa9c6fbc183fc5b0a710157014aa87e95ec77a#d6aa9c6fbc183fc5b0a710157014aa87e95ec77a"
 dependencies = [
  "aes 0.8.4",
  "bytes",

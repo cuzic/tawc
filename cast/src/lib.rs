@@ -4,12 +4,13 @@
 //! Protocol, auth and RTP are chromiacast's; this is only the session's life.
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use chromiacast::*;
+pub use chromiacast::AudioCodec;
 use tokio::runtime::Runtime;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -18,8 +19,7 @@ pub struct Video {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
-    // shortcut: one fixed bitrate, no congestion control; upgrade when
-    // statistics() shows frames piling up on real Wi-Fi.
+    /// The most it sends; [`RateControl`] goes below while the receiver falls behind.
     pub bit_rate: u32,
 }
 
@@ -30,10 +30,22 @@ pub struct Caster {
     session: SenderSession,
     video: StreamHandle,
     audio: Option<StreamHandle>,
+    audio_codec: Option<AudioCodec>,
     origin: Instant,
-    key_wanted: Arc<AtomicBool>,
+    key: Arc<Mutex<KeyGate>>,
+    bit_rate: Arc<AtomicU32>,
     ended: Arc<Mutex<Option<String>>>,
 }
+
+/// Why a stream ends when the receiver stops acknowledging (Wi-Fi too slow a
+/// while); the app connects again on it (SayaCastScreen.kt).
+pub const ACK_TIMEOUT: &str = "receiver stopped acknowledging";
+
+/// The audio offered, in order of preference; the receiver takes one (the
+/// answer's sendIndexes; audio streams come first in the offer). AAC first,
+/// as Android's own cast: a Dongle R 4K played Opus far quieter. An LG webOS
+/// TV takes AAC whatever the order.
+const AUDIO: [AudioCodec; 2] = [AudioCodec::Aac, AudioCodec::Opus];
 
 fn end(slot: &Mutex<Option<String>>, why: String) {
     slot.lock().unwrap().get_or_insert(why);
@@ -57,7 +69,7 @@ impl Caster {
             .thread_name("saya-cast")
             .enable_all()
             .build()?;
-        let (conn, app, session, video, audio, key_wanted, ended) = rt.block_on(async {
+        let (conn, app, session, video, audio, audio_codec, key, bit_rate, ended) = rt.block_on(async {
             #[cfg(feature = "unverified")]
             let conn = if _unverified {
                 CastConnection::connect_address_unverified_for_testing(addr).await?
@@ -74,20 +86,23 @@ impl Caster {
             if let Ok(st) = conn.status().await {
                 log::info!("cast: receiver volume {:?}, muted {:?}", st.volume_level(), st.is_muted());
             }
-            let offer = Offer::builder()
+            let mut offer = Offer::builder();
+            for codec in AUDIO {
+                // What tawc-audio plays: 48 kHz stereo.
+                offer = offer.audio(AudioStreamConfig {
+                    codec,
+                    bit_rate: 128_000,
+                    sample_rate: 48_000,
+                    channels: 2,
+                    target_delay: Duration::from_millis(400),
+                });
+            }
+            let offer = offer
                 .video(VideoStreamConfig {
                     codec: VideoCodec::H264,
                     max_bit_rate: v.bit_rate,
                     max_frame_rate: Framerate::new(v.fps, 1)?,
                     resolutions: vec![Resolution::new(v.width, v.height)?],
-                    target_delay: Duration::from_millis(400),
-                })
-                // What tawc-audio plays: 48 kHz stereo.
-                .audio(AudioStreamConfig {
-                    codec: AudioCodec::Aac,
-                    bit_rate: 128_000,
-                    sample_rate: 48_000,
-                    channels: 2,
                     target_delay: Duration::from_millis(400),
                 })
                 .build()?;
@@ -100,9 +115,14 @@ impl Caster {
             let video = session.video().ok_or("receiver rejected the video stream")?;
             // A receiver without speakers may take the video alone.
             let audio = session.audio();
-            let key_wanted = Arc::new(AtomicBool::new(true));
+            let audio_codec = answer.send_indexes.iter().find_map(|&i| AUDIO.get(i).copied());
+            log::info!("cast: audio as {audio_codec:?}");
+            let key = Arc::new(Mutex::new(KeyGate::default()));
+            let bit_rate = Arc::new(AtomicU32::new(v.bit_rate));
             let ended = Arc::new(Mutex::new(None));
-            let (k, e) = (key_wanted.clone(), ended.clone());
+            let (k, r, e) = (key.clone(), bit_rate.clone(), ended.clone());
+            let mut rate = RateControl::new(v.bit_rate, Instant::now());
+            let mut said = Instant::now();
             tokio::spawn(async move {
                 while let Some(ev) = events.recv().await {
                     if !matches!(
@@ -114,26 +134,47 @@ impl Caster {
                         log::debug!("cast: {ev:?}");
                     }
                     match ev {
-                        SenderEvent::NeedsKeyFrame { .. } | SenderEvent::PictureLoss { .. } => {
-                            k.store(true, Ordering::Release)
+                        SenderEvent::NeedsKeyFrame { .. } | SenderEvent::PictureLoss { .. } => k.lock().unwrap().ask(),
+                        SenderEvent::StatisticsUpdated(s) => {
+                            // diagnostics: whether the receiver takes the audio too, every 5 s
+                            if said.elapsed() >= Duration::from_secs(5) {
+                                said = Instant::now();
+                                if let Some(a) = &s.audio {
+                                    log::info!("cast: audio {} packets sent, {} frames acked, {} NACKs, {:?} in flight",
+                                        a.packets_sent, a.frames_acked, a.nack_count, a.in_flight_media_duration);
+                                }
+                            }
+                            if let Some(n) = s.video.as_ref().and_then(|v| rate.update(v, Instant::now())) {
+                                log::info!("cast: video {n} bit/s ({:?} in flight of {:?}, loss {:?}/256)",
+                                    s.video.as_ref().map(|v| v.in_flight_media_duration),
+                                    s.video.as_ref().map(|v| v.max_acceptable_in_flight_duration),
+                                    s.video.as_ref().and_then(|v| v.fraction_lost));
+                                r.store(n, Ordering::Release);
+                            }
                         }
                         SenderEvent::FatalError(err) => end(&e, err.to_string()),
-                        SenderEvent::ReceiverTimedOut => end(&e, "receiver stopped acknowledging".into()),
+                        SenderEvent::ReceiverTimedOut => end(&e, ACK_TIMEOUT.into()),
                         _ => {}
                     }
                 }
                 end(&e, "stream closed".into());
             });
-            // diagnostics: what the receiver itself says (app stopped, connection closed)
+            // What the receiver itself says (app stopped, connection closed): its own
+            // stop (the TV's user, or another sender) ends the cast before the
+            // acknowledgements time out, so the app does not connect again.
             let mut control = conn.subscribe();
+            let (ours, e) = (app.clone(), ended.clone());
             tokio::spawn(async move {
                 while let Ok(ev) = control.recv().await {
                     log::info!("cast: control {ev:?}");
+                    if matches!(&ev, ControlEvent::ApplicationStopped(a) if *a == ours) {
+                        end(&e, "the receiver closed the mirroring".into());
+                    }
                 }
             });
-            Ok((conn, app, session, video, audio, key_wanted, ended))
+            Ok((conn, app, session, video, audio, audio_codec, key, bit_rate, ended))
         })?;
-        Ok(Self { rt, conn, app, session, video, audio, origin: Instant::now(), key_wanted, ended })
+        Ok(Self { rt, conn, app, session, video, audio, audio_codec, origin: Instant::now(), key, bit_rate, ended })
     }
 
     /// One complete access unit. `pts` counts from the moment `start`
@@ -144,7 +185,12 @@ impl Caster {
         self.send(&self.video, dep, data, pts)
     }
 
-    /// One AAC frame, `pts` as for video. Dropped when the receiver took
+    /// The audio codec the receiver took, None for video only.
+    pub fn audio_codec(&self) -> Option<AudioCodec> {
+        self.audio.as_ref().and(self.audio_codec)
+    }
+
+    /// One Opus packet or AAC frame (as `audio_codec`), `pts` as for video. Dropped when the receiver took
     /// no audio.
     pub fn send_audio(&self, data: &[u8], pts: Duration) -> Result<(), Error> {
         match &self.audio {
@@ -159,7 +205,7 @@ impl Caster {
             Ok(_) => Ok(()),
             // The receiver fell behind: restart the chain from a key frame.
             Err(EnqueueError::ReachedIdSpanLimit) => {
-                self.key_wanted.store(true, Ordering::Release);
+                self.key.lock().unwrap().ask();
                 Ok(())
             }
             Err(e) => Err(e.into()),
@@ -167,9 +213,16 @@ impl Caster {
     }
 
     /// True once after the receiver asked for a key frame (PLI, loss, or
-    /// startup): the app then sets MediaCodec's PARAMETER_KEY_REQUEST_SYNC_FRAME.
+    /// startup), at most once a second ([`KeyGate`]): the app then sets
+    /// MediaCodec's PARAMETER_KEY_REQUEST_SYNC_FRAME.
     pub fn take_key_request(&self) -> bool {
-        self.key_wanted.swap(false, Ordering::AcqRel)
+        self.key.lock().unwrap().take(Instant::now())
+    }
+
+    /// The video bitrate to encode at now ([`RateControl`]): the app passes a
+    /// change on as MediaCodec's PARAMETER_KEY_VIDEO_BITRATE.
+    pub fn bit_rate(&self) -> u32 {
+        self.bit_rate.load(Ordering::Acquire)
     }
 
     /// Why the stream ended (receiver gone, failure), or None while it runs.
@@ -185,6 +238,79 @@ impl Caster {
             let _ = conn.stop(&app).await;
             let _ = conn.close().await;
         });
+    }
+}
+
+/// The key frames the receiver asks for, at most one a second. On a weak
+/// Wi-Fi each lost packet asks again, and big key frames answering every
+/// request lose more, until the receiver stops acknowledging (84 key frames
+/// in 5 s, 23 Mbit/s, before an LG TV did).
+#[derive(Default)]
+pub struct KeyGate {
+    wanted: bool,
+    last: Option<Instant>,
+}
+
+impl KeyGate {
+    const EVERY: Duration = Duration::from_secs(1);
+
+    pub fn ask(&mut self) {
+        self.wanted = true;
+    }
+
+    /// True when a key frame is wanted and the last was a second or more ago;
+    /// a request that comes sooner waits.
+    pub fn take(&mut self, now: Instant) -> bool {
+        if !self.wanted || self.last.is_some_and(|l| now.duration_since(l) < Self::EVERY) {
+            return false;
+        }
+        self.wanted = false;
+        self.last = Some(now);
+        true
+    }
+}
+
+/// The video bitrate, from the receiver's feedback: 30 % down while unacknowledged
+/// frames go past what the playout delay allows, or more than 5 % of the
+/// packets are lost; 5 % back up a second while neither, to the offered maximum.
+pub struct RateControl {
+    max: u32,
+    rate: u32,
+    changed: Instant,
+}
+
+impl RateControl {
+    const MIN: u32 = 500_000;
+
+    pub fn new(max: u32, now: Instant) -> Self {
+        Self { max, rate: max, changed: now }
+    }
+
+    /// The new bitrate, when it changes.
+    pub fn update(&mut self, s: &StreamStatistics, now: Instant) -> Option<u32> {
+        let allowed = s.max_acceptable_in_flight_duration;
+        // An LG TV allowed 66 ms: a frame or two in flight, at 30 a second, is no pile-up.
+        let piling = !allowed.is_zero() && s.in_flight_media_duration > allowed;
+        let lossy = s.fraction_lost.is_some_and(|f| f > 13);
+        let since = now.duration_since(self.changed);
+        let next = if piling || lossy {
+            if since < Duration::from_millis(500) {
+                return None;
+            }
+            self.rate / 10 * 7
+        } else {
+            if since < Duration::from_secs(1) {
+                return None;
+            }
+            self.rate / 100 * 105
+        }
+        .clamp(Self::MIN.min(self.max), self.max);
+        if next == self.rate {
+            return None;
+        }
+        self.rate = next;
+        self.changed = now;
+        Some(next)
     }
 }
 
@@ -253,6 +379,47 @@ mod tests {
         // A later, smaller key frame is still whole.
         let idr2 = [0, 0, 0, 1, 0x65];
         assert_eq!(u.take(&idr2, false, true).unwrap(), [&sps[..], &idr2].concat());
+    }
+
+    #[test]
+    fn key_frames_at_most_once_a_second() {
+        let t = Instant::now();
+        let mut g = KeyGate::default();
+        assert!(!g.take(t), "nothing asked");
+        g.ask();
+        assert!(g.take(t));
+        g.ask();
+        assert!(!g.take(t + Duration::from_millis(300)), "too soon");
+        // The request waited, and is answered once the second is up.
+        assert!(g.take(t + Duration::from_millis(1000)));
+        assert!(!g.take(t + Duration::from_millis(3000)), "answered already");
+    }
+
+    fn stats(in_flight_ms: u64, allowed_ms: u64, lost: Option<u8>) -> StreamStatistics {
+        let mut s = StreamStatistics::default();
+        s.in_flight_media_duration = Duration::from_millis(in_flight_ms);
+        s.max_acceptable_in_flight_duration = Duration::from_millis(allowed_ms);
+        s.fraction_lost = lost;
+        s
+    }
+
+    #[test]
+    fn bitrate_falls_while_frames_pile_up_and_climbs_back() {
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        let mut r = RateControl::new(4_000_000, t);
+        assert_eq!(r.update(&stats(400, 400, None), ms(2000)), None, "within what is allowed");
+        assert_eq!(r.update(&stats(500, 400, None), ms(2100)), Some(2_800_000), "piling up");
+        assert_eq!(r.update(&stats(500, 400, None), ms(2300)), None, "half a second between cuts");
+        assert_eq!(r.update(&stats(500, 400, None), ms(2600)), Some(1_960_000));
+        assert_eq!(r.update(&stats(0, 400, Some(40)), ms(3100)), Some(1_372_000), "losing packets");
+        for n in 0..10 {
+            r.update(&stats(500, 400, None), ms(4000 + n * 500));
+        }
+        assert_eq!(r.rate, 500_000, "never below the minimum");
+        assert_eq!(r.update(&stats(0, 400, Some(2)), ms(9500)), Some(525_000), "back up");
+        assert_eq!(r.update(&stats(0, 400, None), ms(10_000)), None, "a second between steps up");
+        assert_eq!(r.update(&stats(50, 0, None), ms(10_500)), Some(551_250), "no RTT yet is no pile-up");
     }
 
     #[test]
