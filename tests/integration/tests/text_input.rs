@@ -827,6 +827,28 @@ fn test_caps_only_content_type_change_keeps_ime_session() {
     assert_compositor_clean();
 }
 
+/// Chrome disables and re-enables text-input after a script edits the
+/// field (and when focus moves to the next field): the keyboard stays up.
+#[test]
+fn test_disable_enable_pair_keeps_keyboard_up() {
+    tawc_integration::helpers::test_init();
+    let mut app = start_wayland_debug_text_input(INPUT_BACKEND, "TAWC_DEBUG_RESET_AFTER_COMMIT=1");
+    let hides = adb::ime_hides().expect("hides before");
+    let resets = app.count_with_tag("TEXT_INPUT_RESET");
+
+    adb::ic_commit_text("1").expect("commit '1'");
+    app.wait_for_tag_count("TEXT_INPUT_RESET", resets + 1, TIMEOUT)
+        .expect("client reset text-input");
+    adb::wait_for_active_input_connection(TIMEOUT).expect("IC after reset");
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(adb::ime_hides().expect("hides after"), hides, "disable+enable hid the keyboard");
+
+    adb::ic_commit_text("2").expect("commit '2'");
+    app.wait_for_text("12", TIMEOUT).expect("input works after the reset");
+    app.stop().expect("debug app crashed or failed to stop cleanly");
+    assert_compositor_clean();
+}
+
 /// The two composing-region replacement shapes are distinct IC paths:
 /// setComposingText over a region emits delete+preedit, while commitText over
 /// a region emits delete+commit. Keep them in one focused flow so both operate

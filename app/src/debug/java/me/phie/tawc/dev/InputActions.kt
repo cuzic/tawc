@@ -91,6 +91,7 @@ import me.phie.tawc.terminal.TerminalTabBar
  * | `focused-editor-info` | returns the last test-created EditorInfo input fields |
  * | `ime-selection-updates` | dumps recorded `updateSelection` calls (what the editor told the IME) |
  * | `ime-restarts` | counts recorded `restartInput` calls (each one restarts the IME's input session) |
+ * | `ime-hides` | counts recorded `hideSoftInput` calls |
  * | `focused-activity-id` | returns the currently focused compositor Activity id |
  * | `focus-activity` | brings an existing compositor Activity document task forward |
  * | `test-init` | enter in-memory test settings, enable test input, close current client windows and lingering op log screens |
@@ -120,6 +121,7 @@ internal object InputActions {
         ActionRegistry.register("ic-finish-hidden-composing", IcFinishHiddenComposingAction)
         ActionRegistry.register("ic-get-extracted-text", IcGetExtractedTextAction)
         ActionRegistry.register("ime-restarts", ImeRestartsAction)
+        ActionRegistry.register("ime-hides", ImeHidesAction)
         ActionRegistry.register("hardware-key", HardwareKeyAction)
         ActionRegistry.register("back", BackAction)
         ActionRegistry.register("inject-touch", InjectTouchAction)
@@ -260,6 +262,15 @@ internal object InputActions {
             val recorder = NativeBridge.imeOutput as? RecordingImeOutput
                 ?: return ctx.fail("ime-restarts: not in test mode (run test-init first)")
             ctx.out(recorder.calls.count { it is RecordingImeOutput.Call.RestartInput }.toString())
+            return 0
+        }
+    }
+
+    private object ImeHidesAction : BrokerAction {
+        override fun run(args: Map<String, String>, ctx: ActionContext): Int {
+            val recorder = NativeBridge.imeOutput as? RecordingImeOutput
+                ?: return ctx.fail("ime-hides: not in test mode (run test-init first)")
+            ctx.out(recorder.calls.count { it is RecordingImeOutput.Call.HideSoftInput }.toString())
             return 0
         }
     }

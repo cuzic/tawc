@@ -393,6 +393,13 @@ pub fn ime_restarts() -> io::Result<usize> {
     stdout.trim().parse().map_err(|e| io::Error::other(format!("parse ime-restarts {stdout:?}: {e}")))
 }
 
+/// How many times the editor hid the soft keyboard since `test-init`.
+pub fn ime_hides() -> io::Result<usize> {
+    let output = broker_action("ime-hides", &[])?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout.trim().parse().map_err(|e| io::Error::other(format!("parse ime-hides {stdout:?}: {e}")))
+}
+
 /// Call `TawcInputConnection.commitText(text, 1)` on the active IC.
 /// Equivalent of Gboard's `commitText` — autocorrect commit, finished
 /// word, single-character commit, etc.

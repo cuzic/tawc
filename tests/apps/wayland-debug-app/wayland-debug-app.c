@@ -287,6 +287,7 @@ struct app {
     int text_input_enabled;
     uint32_t text_input_commit_serial;
     int caps_follow_text;
+    int reset_after_commit;
     int editable;
     int provide_surrounding;
     uint32_t content_hint;
@@ -367,6 +368,7 @@ struct wayland_mode {
     const char *app_id;
     int use_text_input;
     int caps_follow_text;
+    int reset_after_commit;
     int editable;
     int provide_surrounding;
     uint32_t content_hint;
@@ -2098,6 +2100,7 @@ static void text_input_done(void *data, struct zwp_text_input_v3 *text_input,
     require_true(serial == app->text_input_commit_serial,
                  "done serial mismatch: got %u expected %u", serial,
                  app->text_input_commit_serial);
+    int had_commit = app->pending_text_input.has_commit;
     if (app->editable)
         apply_text_input_transaction(app);
     else
@@ -2106,6 +2109,24 @@ static void text_input_done(void *data, struct zwp_text_input_v3 *text_input,
     if (app->caps_follow_text &&
         (app->text_len == 0 && !app->preedit[0]) != (app->content_hint != 0))
         sync_surrounding(app, ZWP_TEXT_INPUT_V3_CHANGE_CAUSE_INPUT_METHOD);
+    /* Chrome's Reset() after script edits the value: disable and enable
+     * again, as two commits. */
+    if (app->reset_after_commit && had_commit) {
+        zwp_text_input_v3_disable(app->text_input);
+        zwp_text_input_v3_commit(app->text_input);
+        app->text_input_commit_serial++;
+        checked_flush(app->display);
+        zwp_text_input_v3_enable(app->text_input);
+        zwp_text_input_v3_set_content_type(app->text_input, app->content_hint,
+                                           app->content_purpose);
+        zwp_text_input_v3_set_surrounding_text(app->text_input, app->text,
+                                               (int32_t)app->cursor,
+                                               (int32_t)app->cursor);
+        zwp_text_input_v3_commit(app->text_input);
+        app->text_input_commit_serial++;
+        checked_flush(app->display);
+        debug_emit("TEXT_INPUT_RESET", NULL);
+    }
     debug_emit("DONE", NULL);
 }
 
@@ -2716,6 +2737,7 @@ static void setup_wayland(struct app *app, const struct wayland_mode *mode)
     app->content_hint = mode->content_hint;
     app->content_purpose = mode->content_purpose;
     app->caps_follow_text = mode->caps_follow_text;
+    app->reset_after_commit = mode->reset_after_commit;
     app->stale_trailing_newline_cursor = mode->stale_trailing_newline_cursor;
     app->echo_preedit_in_surrounding = mode->echo_preedit_in_surrounding;
     app->touch_debug = mode->touch_debug;
@@ -2944,6 +2966,7 @@ static int cmd_text_input(int argc, char **argv)
         .provide_surrounding = 1,
         .content_purpose = text_input_content_purpose_from_env(),
         .caps_follow_text = getenv("TAWC_DEBUG_CAPS_FOLLOW_TEXT") != NULL,
+        .reset_after_commit = getenv("TAWC_DEBUG_RESET_AFTER_COMMIT") != NULL,
     };
     if (mode.caps_follow_text)
         mode.content_hint = ZWP_TEXT_INPUT_V3_CONTENT_HINT_AUTO_CAPITALIZATION;

@@ -335,6 +335,19 @@ cursor movement within a text field) from causing keyboard flicker or
 failed re-show, while still retargeting correctly when focus moves between
 Android tasks.
 
+That only helps within one commit. Chrome's `Reset()` (after a script edits
+the field's value, as one-time-code fields do on every digit) disables in one
+commit and enables in a posted task, and moving to the next field does the
+same. Hiding between the two made SwiftKey start again on its default layout,
+so a Japanese user typing digits was put back on kana after each one.
+`NativeBridge.onHideKeyboard` therefore waits 100 ms and hides only if no
+enable arrived meanwhile. `text_input::test_disable_enable_pair_keeps_keyboard_up`
+guards it (`ime-hides` counts the hides).
+
+Chrome's Wayland text-input sends no `content_purpose` for `inputmode`
+(`numeric` on a text field stays `normal`), so such fields get the text
+keyboard rather than the number pad.
+
 ### Content type → EditorInfo
 
 `set_content_type(hint, purpose)` is double-buffered like the rest of the per-cycle state: pending values are stored in `InstanceState` and applied on `commit`. After commit, if the committing instance is on the focused client and the resolved Android EditorInfo differs from what we last pushed for that Activity, the compositor calls reverse-JNI `onContentTypeChanged(activityId, inputType, imeFlags)`. `NativeBridge` caches the values by Activity and triggers `InputMethodManager.restartInput` on the matching Activity, which makes `TawcSurfaceView.onCreateInputConnection` rebuild its `EditorInfo` with the new fields.

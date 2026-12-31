@@ -429,12 +429,20 @@ object NativeBridge {
         synchronized(pendingKeyboardShownByActivity) {
             pendingKeyboardShownByActivity[activityId] = false
         }
-        mainHandler.post {
-            serviceRef?.get()
-                ?.getActivity(activityId)
-                ?.hideKeyboardFromCompositor()
-        }
+        // Not when enabled again soon (notes/text-input.md "Keyboard target deferred").
+        mainHandler.postDelayed({
+            val shown = synchronized(pendingKeyboardShownByActivity) {
+                pendingKeyboardShownByActivity[activityId] == true
+            }
+            if (!shown) {
+                serviceRef?.get()
+                    ?.getActivity(activityId)
+                    ?.hideKeyboardFromCompositor()
+            }
+        }, HIDE_KEYBOARD_GRACE_MS)
     }
+
+    private const val HIDE_KEYBOARD_GRACE_MS = 100L
 
     /**
      * Called from native (compositor policy) to spawn a new
