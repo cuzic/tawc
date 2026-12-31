@@ -790,6 +790,43 @@ fn test_keyboard_retargets_when_switching_back_to_previous_activity() {
     assert_compositor_clean();
 }
 
+/// SwiftKey reads the editor through `getExtractedText` and drops every
+/// key when it answers null, `BaseInputConnection`'s default.
+#[test]
+fn test_extracted_text_mirrors_the_editor() {
+    tawc_integration::helpers::test_init();
+    with_wayland_text_input(|app| {
+        adb::ic_commit_text("hello").expect("commit 'hello'");
+        app.wait_for_text_cursor("hello", TIMEOUT).expect("text 'hello'");
+        let (text, sel_start, sel_end) = adb::ic_get_extracted_text().expect("extracted text");
+        assert_eq!((text.as_str(), sel_start, sel_end), ("hello", 5, 5));
+    });
+}
+
+/// Chrome turns sentence caps off once its field stops being empty. A
+/// caps-only content-type change must keep the IME's input session:
+/// restarting it tore SwiftKey's Japanese composition down mid-word.
+#[test]
+fn test_caps_only_content_type_change_keeps_ime_session() {
+    tawc_integration::helpers::test_init();
+    let mut app = start_wayland_debug_text_input(INPUT_BACKEND, "TAWC_DEBUG_CAPS_FOLLOW_TEXT=1");
+    let restarts = adb::ime_restarts().expect("restarts before");
+    let hints = app.count_with_tag("CONTENT_HINT");
+
+    adb::ic_set_composing_text("か").expect("compose 'か'");
+    app.wait_for_tag_count("CONTENT_HINT", hints + 1, TIMEOUT)
+        .expect("caps hint dropped on the first character");
+    // Ordered after the content-type change on the main thread.
+    adb::ic_set_composing_text("かな").expect("compose 'かな'");
+    app.wait_for_preedit("かな", TIMEOUT).expect("preedit 'かな'");
+    assert_eq!(adb::ime_restarts().expect("restarts after"), restarts, "caps-only change restarted input");
+
+    adb::ic_finish_composing().expect("finish composing");
+    app.wait_for_text("かな", TIMEOUT).expect("'かな' committed once");
+    app.stop().expect("debug app crashed or failed to stop cleanly");
+    assert_compositor_clean();
+}
+
 /// The two composing-region replacement shapes are distinct IC paths:
 /// setComposingText over a region emits delete+preedit, while commitText over
 /// a region emits delete+commit. Keep them in one focused flow so both operate

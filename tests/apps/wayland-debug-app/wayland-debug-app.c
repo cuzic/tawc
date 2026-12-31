@@ -286,6 +286,7 @@ struct app {
     int ready_emitted;
     int text_input_enabled;
     uint32_t text_input_commit_serial;
+    int caps_follow_text;
     int editable;
     int provide_surrounding;
     uint32_t content_hint;
@@ -365,6 +366,7 @@ struct wayland_mode {
     const char *title;
     const char *app_id;
     int use_text_input;
+    int caps_follow_text;
     int editable;
     int provide_surrounding;
     uint32_t content_hint;
@@ -519,6 +521,19 @@ static void sync_surrounding(struct app *app, uint32_t cause)
         cursor = (int32_t)(app->cursor + pre_len);
     }
 
+    /* Chrome's editors: sentence caps only while the field (text and
+     * preedit) is empty, so the hint flips on the first character. */
+    if (app->caps_follow_text) {
+        uint32_t hint = app->text_len == 0 && !app->preedit[0]
+                            ? ZWP_TEXT_INPUT_V3_CONTENT_HINT_AUTO_CAPITALIZATION
+                            : ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE;
+        if (hint != app->content_hint) {
+            app->content_hint = hint;
+            zwp_text_input_v3_set_content_type(app->text_input, hint,
+                                               app->content_purpose);
+            debug_emit("CONTENT_HINT", hint ? "caps" : "none");
+        }
+    }
     zwp_text_input_v3_set_text_change_cause(app->text_input, cause);
     zwp_text_input_v3_set_surrounding_text(app->text_input, text, cursor,
                                            cursor);
@@ -2085,6 +2100,10 @@ static void text_input_done(void *data, struct zwp_text_input_v3 *text_input,
         apply_text_input_transaction(app);
     else
         apply_surroundingless_text_input_transaction(app);
+    /* A preedit alone flips the caps hint too; sync_surrounding sends it. */
+    if (app->caps_follow_text &&
+        (app->text_len == 0 && !app->preedit[0]) != (app->content_hint != 0))
+        sync_surrounding(app, ZWP_TEXT_INPUT_V3_CHANGE_CAUSE_INPUT_METHOD);
     debug_emit("DONE", NULL);
 }
 
@@ -2694,6 +2713,7 @@ static void setup_wayland(struct app *app, const struct wayland_mode *mode)
     app->provide_surrounding = mode->provide_surrounding;
     app->content_hint = mode->content_hint;
     app->content_purpose = mode->content_purpose;
+    app->caps_follow_text = mode->caps_follow_text;
     app->stale_trailing_newline_cursor = mode->stale_trailing_newline_cursor;
     app->echo_preedit_in_surrounding = mode->echo_preedit_in_surrounding;
     app->touch_debug = mode->touch_debug;
@@ -2921,7 +2941,10 @@ static int cmd_text_input(int argc, char **argv)
         .editable = 1,
         .provide_surrounding = 1,
         .content_purpose = text_input_content_purpose_from_env(),
+        .caps_follow_text = getenv("TAWC_DEBUG_CAPS_FOLLOW_TEXT") != NULL,
     };
+    if (mode.caps_follow_text)
+        mode.content_hint = ZWP_TEXT_INPUT_V3_CONTENT_HINT_AUTO_CAPITALIZATION;
 
     (void)argc;
     (void)argv;

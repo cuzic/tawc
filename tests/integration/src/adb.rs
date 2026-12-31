@@ -371,6 +371,28 @@ pub fn ime_selection_updates() -> io::Result<Vec<ImeSelectionUpdate>> {
 // the system IMM dispatches Gboard events through. The wire output is what
 // real Gboard would produce given the same sequence of method calls.
 
+/// `TawcInputConnection.getExtractedText(...)` as `(text, selStart, selEnd)`.
+/// Errors when the IC answers null, which SwiftKey takes as "drop every key".
+pub fn ic_get_extracted_text() -> io::Result<(String, i32, i32)> {
+    let output = broker_action("ic-get-extracted-text", &[])?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let line = stdout.lines().find(|l| l.starts_with("text=")).unwrap_or_default();
+    let parse = || -> Option<(String, i32, i32)> {
+        let (rest, sel_end) = line.rsplit_once(" selEnd=")?;
+        let (text, sel_start) = rest.rsplit_once(" selStart=")?;
+        Some((text.strip_prefix("text=")?.to_string(), sel_start.parse().ok()?, sel_end.parse().ok()?))
+    };
+    parse().ok_or_else(|| io::Error::other(format!("parse ic-get-extracted-text: {stdout:?}")))
+}
+
+/// How many times the editor restarted the IME's input session
+/// (`InputMethodManager.restartInput`) since `test-init`.
+pub fn ime_restarts() -> io::Result<usize> {
+    let output = broker_action("ime-restarts", &[])?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    stdout.trim().parse().map_err(|e| io::Error::other(format!("parse ime-restarts {stdout:?}: {e}")))
+}
+
 /// Call `TawcInputConnection.commitText(text, 1)` on the active IC.
 /// Equivalent of Gboard's `commitText` — autocorrect commit, finished
 /// word, single-character commit, etc.

@@ -741,12 +741,8 @@ object NativeBridge {
      * asks the IME to rebuild its connection so the next
      * `onCreateInputConnection` carries the new EditorInfo (URL bar →
      * URL keyboard, etc.). Compositor dedupes exact repeats.
-     *
-     * A change in the capitalisation flags alone only updates the cache:
-     * Chrome flips CAP_SENTENCES as the field goes from empty to non-empty,
-     * and restarting then tears down the IME's composition mid-word
-     * (SwiftKey's Japanese input doubled or dropped the first kana).
-     * Android's own editors don't restart for caps either.
+     * A caps-only change just updates the cache (notes/text-input.md
+     * "Content type → EditorInfo").
      */
     @JvmStatic
     fun onContentTypeChanged(activityId: String, inputType: Int, imeFlags: Int) {

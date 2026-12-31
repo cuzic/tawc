@@ -77,6 +77,7 @@ import me.phie.tawc.terminal.TerminalTabBar
  * | `ic-send-key-event` | `keycode` | `IC.sendKeyEvent(KeyEvent(ACTION_DOWN, keycode))` |
  * | `ic-send-modified-key-event` | `keycode`, `ctrl`, `alt`, `shift` | `IC.sendKeyEvent(KeyEvent(ACTION_DOWN, keycode, metaState))` |
  * | `ic-finish-hidden-composing` | — | `RecordingImeOutput` stale hidden IC `finishComposingText()` |
+ * | `ic-get-extracted-text` | — | `IC.getExtractedText(ExtractedTextRequest(), 0)`, printed as `text=… selStart=… selEnd=…` |
  * | `hardware-key` | `keycode`, `action=down|up|press`, `repeat` | focused Activity/view `dispatchKeyEvent(KeyEvent(...))` |
  * | `back` | — | focused Activity back-press path (same entry as the system OnBackInvoked callback) |
  * | `inject-touch` | `kind=tap|press|release|tap-logical|tap-outside-popup|drag|drag-logical|multitouch|pinch-out` (`x`/`y`, plus `x2`/`y2` for `drag-logical`) | Dispatch MotionEvents to the focused SurfaceView |
@@ -89,6 +90,7 @@ import me.phie.tawc.terminal.TerminalTabBar
  * | `input-ready` | succeeds only when the focused Activity has an active IC |
  * | `focused-editor-info` | returns the last test-created EditorInfo input fields |
  * | `ime-selection-updates` | dumps recorded `updateSelection` calls (what the editor told the IME) |
+ * | `ime-restarts` | counts recorded `restartInput` calls (each one restarts the IME's input session) |
  * | `focused-activity-id` | returns the currently focused compositor Activity id |
  * | `focus-activity` | brings an existing compositor Activity document task forward |
  * | `test-init` | enter in-memory test settings, enable test input, close current client windows and lingering op log screens |
@@ -116,6 +118,8 @@ internal object InputActions {
         ActionRegistry.register("ic-send-key-event", IcSendKeyEventAction)
         ActionRegistry.register("ic-send-modified-key-event", IcSendModifiedKeyEventAction)
         ActionRegistry.register("ic-finish-hidden-composing", IcFinishHiddenComposingAction)
+        ActionRegistry.register("ic-get-extracted-text", IcGetExtractedTextAction)
+        ActionRegistry.register("ime-restarts", ImeRestartsAction)
         ActionRegistry.register("hardware-key", HardwareKeyAction)
         ActionRegistry.register("back", BackAction)
         ActionRegistry.register("inject-touch", InjectTouchAction)
@@ -239,6 +243,24 @@ internal object InputActions {
             return withActiveInputConnection(ctx, "ic-commit-text") { ic ->
                 ic.commitText(text, 1)
             }
+        }
+    }
+
+    private object IcGetExtractedTextAction : BrokerAction {
+        override fun run(args: Map<String, String>, ctx: ActionContext): Int =
+            withActiveInputConnection(ctx, "ic-get-extracted-text") { ic ->
+                val et = ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+                et?.let { ctx.out("text=${it.text} selStart=${it.selectionStart} selEnd=${it.selectionEnd}") }
+                et != null
+            }
+    }
+
+    private object ImeRestartsAction : BrokerAction {
+        override fun run(args: Map<String, String>, ctx: ActionContext): Int {
+            val recorder = NativeBridge.imeOutput as? RecordingImeOutput
+                ?: return ctx.fail("ime-restarts: not in test mode (run test-init first)")
+            ctx.out(recorder.calls.count { it is RecordingImeOutput.Call.RestartInput }.toString())
+            return 0
         }
     }
 

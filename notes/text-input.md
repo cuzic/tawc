@@ -109,7 +109,7 @@ together when the SDK changes.
 | `getTextAfterCursor(n, flags)` | query | Served by BaseInputConnection's Editable mirror. |
 | `getSelectedText(flags)` | query | Served by BaseInputConnection's Editable mirror. |
 | `getSurroundingText(before, after, flags)` | query | Served by BaseInputConnection's Editable mirror. |
-| `getExtractedText(request, flags)` | query | Served by BaseInputConnection's Editable mirror. |
+| `getExtractedText(request, flags)` | query | Built from the Editable mirror. `BaseInputConnection` answers null, and SwiftKey then drops every key ("could not obtain extracted text"). `GET_EXTRACTED_TEXT_MONITOR` is not honoured (no `updateExtractedText` pushes). |
 | `getCursorCapsMode(reqModes)` | query | Served by BaseInputConnection's Editable mirror. |
 | `getHandler()` | threading | Inherited base behavior. |
 | `takeSnapshot()` | query | Default snapshot behavior; TAWC has no custom snapshot provider. |
@@ -339,6 +339,8 @@ Android tasks.
 
 `set_content_type(hint, purpose)` is double-buffered like the rest of the per-cycle state: pending values are stored in `InstanceState` and applied on `commit`. After commit, if the committing instance is on the focused client and the resolved Android EditorInfo differs from what we last pushed for that Activity, the compositor calls reverse-JNI `onContentTypeChanged(activityId, inputType, imeFlags)`. `NativeBridge` caches the values by Activity and triggers `InputMethodManager.restartInput` on the matching Activity, which makes `TawcSurfaceView.onCreateInputConnection` rebuild its `EditorInfo` with the new fields.
 
+A change in the `TYPE_TEXT_FLAG_CAP_*` flags alone only updates the cache. Chrome drops sentence caps as its field stops being empty, so the first character of a composition changed the content type, and the restart tore the IME's composition down mid-word (SwiftKey's Japanese input doubled or dropped the first kana). Android's own editors don't restart for caps either. `text_input::test_caps_only_content_type_change_keeps_ime_session` guards it.
+
 Translation lives in `compositor/src/text_input.rs::wayland_content_to_android_input_type`. Highlights:
 
 | `content_purpose` | `EditorInfo.inputType` |
@@ -375,6 +377,7 @@ Every bind (`restartInput`, or a compositor window gaining focus) returns an `In
 - **As a hardware keyboard**: `hardware-key` dispatches `KeyEvent`s through the focused Activity's pre-IME then normal dispatch, like Android's USB/Bluetooth keyboard path minus the IME stage.
 - **As an app**: assertions go through `wayland-debug-app`'s observed `TAWC_DEBUG:…` events — `TEXT_CHANGED`, `PREEDIT`, `CURSOR_POS`, `KEY`, `COMMIT`, `DELETE_SURROUNDING`, `DONE`. That's what a real wayland client running under our compositor sees. The `text-input-echo-preedit` mode models Qt/KTextEditor clients that include the active preedit in surrounding-text reports.
 - **As the IME's eyes**: the broker `ime-selection-updates` action dumps the `updateSelection` calls recorded by `RecordingImeOutput` — the editor→IME boundary the system IME watches. Tests use it to assert no spurious "composition ended" (`composing = -1,-1`) signal fires mid-composition, and to model the defensive `finishComposingText` a real IME issues when it does.
+  `ime-restarts` counts the recorded `restartInput` calls, each a fresh input session for the IME. `ic-get-extracted-text` reads the editor as an IME's `getExtractedText` does.
 - Tests must not assert private Rust or Kotlin state such as the Editable contents, composing spans, `wireCursor`, `lastSyncedCursor`, or text-input structs. Mirror drift should be exposed by follow-up IC actions whose client-visible result would land wrong if Android's editor model had diverged.
 
 There is intentionally **no test infra that pokes `NativeBridge.native*` directly**. Earlier versions had a "bypass" channel that did — broadcasts, then later broker actions like `inject-text` — but it was pulled. The reason: JNI primitives are called only after Android-side state machines run (`TawcInputConnection` for IME input, focused-view dispatch for hardware input). Calling them directly skips the Android entrypoint entirely. Wayland-side text-input-v3 done-ordering can produce the right *observable* regardless of what the IC computed, so a buggy IC can produce correct-looking GTK output and a bypass test smiles. Driving every scenario through the matching Android entrypoint closes that hole — wayland-side assertions become a real integration check rather than a redundant proof of text-input-v3.
