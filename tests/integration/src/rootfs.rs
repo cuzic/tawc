@@ -43,7 +43,7 @@ fn check_rootfs_app(name: &str) -> io::Result<String> {
 /// `wayland-debug-app` — toolkitless Wayland protocol test driver.
 pub fn ensure_wayland_debug_app() -> io::Result<String> {
     let bin = check_rootfs_app("wayland-debug-app")?;
-    let probe = format!("grep -a -q 'CONTENT_HINT' {bin} && echo OK || echo STALE");
+    let probe = format!("grep -a -q 'TAWC_DEBUG_DIALOG_NO_PARENT' {bin} && echo OK || echo STALE");
     let output = adb::rootfs_run(&probe)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     if stdout.lines().any(|l| l.trim() == "OK") {

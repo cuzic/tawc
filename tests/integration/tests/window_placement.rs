@@ -399,3 +399,27 @@ fn test_dialog_close_returns_focus_to_parent() {
         }
     });
 }
+
+/// Saya: a client's second root window joins its first window's host, so a
+/// program (Chrome and its popups) is one recents card.
+#[test]
+fn test_second_root_window_joins_first_host() {
+    tawc_integration::helpers::test_init();
+    let mut app = start_wayland_debug_scene(BACKEND, "TAWC_DEBUG_DIALOG_NO_PARENT=1", "dialog");
+    app.wait_for_tag_value("SURFACE_READY", "dialog", TIMEOUT).expect("second window ready");
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    let state = loop {
+        let state = compositor::query_state(TIMEOUT).expect("query compositor state");
+        if state.toplevels == 2 {
+            break state;
+        }
+        assert!(std::time::Instant::now() < deadline, "two toplevels never mapped: {state:?}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    // A wrongly spawned Activity would register its host a moment later.
+    std::thread::sleep(Duration::from_millis(500));
+    let state = compositor::query_state(TIMEOUT).unwrap_or(state);
+    assert_eq!(state.hosts, 1, "second root window got its own host: {state:?}");
+    app.stop().expect("dialog app crashed or failed to stop cleanly");
+    assert_compositor_clean();
+}

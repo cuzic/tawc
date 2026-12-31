@@ -1888,7 +1888,9 @@ static void create_scene_child(struct app *app)
         require_true(app->child_toplevel != NULL,
                      "xdg_surface_get_toplevel dialog returned NULL");
         xdg_toplevel_add_listener(app->child_toplevel, &dialog_listener, app);
-        xdg_toplevel_set_parent(app->child_toplevel, app->toplevel);
+        /* Unset, the child is a second root window of the same client. */
+        if (!getenv("TAWC_DEBUG_DIALOG_NO_PARENT"))
+            xdg_toplevel_set_parent(app->child_toplevel, app->toplevel);
         xdg_toplevel_set_title(app->child_toplevel, "TAWC wayland dialog");
         wl_surface_commit(app->child_surface);
         checked_flush(app->display);

@@ -129,6 +129,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         requestNotificationPermissionIfNeeded()
+        me.phie.tawc.compositor.WindowTasks.dropStale(this)
         if (me.phie.tawc.saya.SayaWelcomeActivity.shouldShow(this)) {
             startActivity(Intent(this, me.phie.tawc.saya.SayaWelcomeActivity::class.java))
         } else if (savedInstanceState == null && intent?.action == Intent.ACTION_MAIN) {

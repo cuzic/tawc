@@ -697,6 +697,33 @@ idle stop and are never finished for having no toplevels; the splash
 Activity releases them on destroy. Details: [launcher.md](launcher.md)
 "Launch splash".
 
+### Cards from before process death
+
+A document task outlives its process: after an update (`adb install`
+kills the app) or a kill, recents still shows every window's card, but
+the new process has no host for it. `CompositorActivity` tells them
+apart by id: a launch splash this process reserved (`LaunchRegistry`)
+or a window it spawned (`NativeBridge.wasSpawned`). Anything else
+finishes and removes its task. A launch card carries its entry
+(install id, desktop id, name) in the task's intent, so tapping one
+starts the program again through `ShortcutLaunchActivity`, the same
+path as a pinned shortcut (a gone entry or install shows its error).
+A spawned window's card only goes away: nothing says what opened it
+(Saya's fork opens Chrome for it, and drops the other stale cards on
+that tap: they are all Chrome's).
+`MainActivity` also removes such cards when it is created
+(`WindowTasks.dropStale`), skipping a running task (one opening right
+now). Checked on the emulator by hand (force-stop, then open the app);
+the suite never kills the app, so there is no integration test.
+
+### Saya: one card per program
+
+Saya's fork puts a client's further root windows (Chrome's second
+window, popups without a parent) on its first window's host
+(`DesktopRegistry::host_of_client`), so recents shows Chrome as one
+card; the upstream policy gives each its own. Covered by
+`window_placement::test_second_root_window_joins_first_host`.
+
 ### Test action focused-activity gate
 
 Test input arrives via dev exec broker `ic-*` actions

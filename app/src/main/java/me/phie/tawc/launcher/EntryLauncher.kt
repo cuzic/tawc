@@ -157,7 +157,7 @@ object EntryLauncher {
         val launch = LaunchRegistry.create(
             installId, entry.id, name, entry.iconPath, entry.terminal, graphics, timeoutMs, pointerEmulation,
         )
-        val splash = runCatching { appContext.startActivity(CompositorActivity.launchIntent(appContext, launch.id)) }
+        val splash = runCatching { appContext.startActivity(CompositorActivity.launchIntent(appContext, launch)) }
             .onFailure { Log.w(TAG, "launch ${entry.id}: no splash: $it") }
             .isSuccess
         if (!splash) LaunchRegistry.release(launch.id)

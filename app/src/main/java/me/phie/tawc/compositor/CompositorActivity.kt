@@ -49,6 +49,7 @@ import me.phie.tawc.launcher.EntryLauncher
 import me.phie.tawc.launcher.Launch
 import me.phie.tawc.launcher.LaunchRegistry
 import me.phie.tawc.launcher.LaunchState
+import me.phie.tawc.launcher.ShortcutLaunchActivity
 import java.io.File
 
 /**
@@ -126,9 +127,17 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         launchId = intent.getStringExtra(EXTRA_LAUNCH_ID)
         val launch = launchId?.let { LaunchRegistry.get(it) }
         if (if (launchId != null) launch == null else !NativeBridge.wasSpawned(id)) {
-            // A card from before the process died (an update), or a closed
-            // splash: nothing will ever map into it. Saya: Chrome again instead.
-            me.phie.tawc.saya.SayaStartup.openChrome(this, null) { finishAndRemoveTask() }
+            // A card from an earlier process, or a closed splash: nothing
+            // will map into it. A launcher tap's card starts its program
+            // again (notes/multi-activity.md "Cards from before process death").
+            WindowTasks.dropStale(this) // Saya: the other cards are Chrome's too; one is enough
+            if (launchId != null) {
+                relaunchFromCard()
+                finishAndRemoveTask()
+            } else {
+                // Saya: a window card's program is Chrome; open it again too.
+                me.phie.tawc.saya.SayaStartup.openChrome(this, null) { finishAndRemoveTask() }
+            }
             return
         }
         if (NativeBridge.consumePendingFinishActivity(activityId)) {
@@ -543,6 +552,16 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
             maxOf(system.right, ime.right),
             maxOf(system.bottom, ime.bottom),
         )
+    }
+
+    /** Through the pinned-shortcut trampoline, which re-resolves the entry and reports a gone one. */
+    private fun relaunchFromCard() {
+        val desktopId = intent.getStringExtra(ShortcutLaunchActivity.EXTRA_DESKTOP_ID) ?: return
+        // Its own task: this one is removed right after.
+        startActivity(Intent(this, ShortcutLaunchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(ShortcutLaunchActivity.EXTRA_INSTALL_ID, intent.getStringExtra(ShortcutLaunchActivity.EXTRA_INSTALL_ID))
+            .putExtra(ShortcutLaunchActivity.EXTRA_DESKTOP_ID, desktopId)
+            .putExtra(ShortcutLaunchActivity.EXTRA_LABEL, intent.getStringExtra(ShortcutLaunchActivity.EXTRA_LABEL)))
     }
 
     /** Saya: the window's icon with Saya's in its lower right corner, so Saya's Chrome tells from Chrome. */
@@ -1176,11 +1195,15 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
 
         /** A new task for a launcher tap: the splash, then the program's
          *  first window in the same task ([LaunchRegistry]). */
-        fun launchIntent(context: Context, launchId: String): Intent =
+        fun launchIntent(context: Context, launch: Launch): Intent =
             Intent(context, CompositorActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
-                data = Uri.parse("tawc://activity/$launchId")
-                putExtra(EXTRA_LAUNCH_ID, launchId)
+                data = Uri.parse("tawc://activity/${launch.id}")
+                putExtra(EXTRA_LAUNCH_ID, launch.id)
+                // Kept in the task's intent, so a card from an earlier process can start it again.
+                putExtra(ShortcutLaunchActivity.EXTRA_INSTALL_ID, launch.installId)
+                putExtra(ShortcutLaunchActivity.EXTRA_DESKTOP_ID, launch.desktopId)
+                putExtra(ShortcutLaunchActivity.EXTRA_LABEL, launch.name)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
                     Intent.FLAG_ACTIVITY_MULTIPLE_TASK
