@@ -963,6 +963,12 @@ pub fn set_page_fullscreen(value: bool) -> io::Result<Output> {
     broker_action("set-page-fullscreen", &[("value", if value { "true" } else { "false" })])
 }
 
+/// Saya: the focused page field's inputmode and enterkeyhint, as the
+/// bridge reports them ("" for none).
+pub fn set_input_hint(mode: &str, enter: &str) -> io::Result<Output> {
+    broker_action("set-input-hint", &[("mode", mode), ("enter", enter)])
+}
+
 pub fn set_pointer_emulation(mode: &str) -> io::Result<Output> {
     broker_action("set-pointer-emulation", &[("value", mode)])
 }

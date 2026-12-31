@@ -348,6 +348,18 @@ Chrome's Wayland text-input sends no `content_purpose` for `inputmode`
 (`numeric` on a text field stays `normal`), so such fields get the text
 keyboard rather than the number pad.
 
+Saya fills that in from the page. Its bridge extension sends the focused
+field's `inputmode` and `enterkeyhint` (`input.hint`), and
+`NativeBridge.setInputHint` lays them over the EditorInfo. The hint only
+replaces a plain text field's type, never a client's own purpose such as a
+password. It is kept apart from the content type because the two arrive by
+different paths in either order, and input restarts only when the result
+changes. `next`/`previous` are left out because the action key sends Enter.
+The extension waits 100 ms before clearing on `focusout`, and the background
+script clears only for the frame that set the hint.
+`text_input::test_page_input_hint_over_plain_text_only` guards the
+Android side.
+
 ### Content type → EditorInfo
 
 `set_content_type(hint, purpose)` is double-buffered like the rest of the per-cycle state: pending values are stored in `InstanceState` and applied on `commit`. After commit, if the committing instance is on the focused client and the resolved Android EditorInfo differs from what we last pushed for that Activity, the compositor calls reverse-JNI `onContentTypeChanged(activityId, inputType, imeFlags)`. `NativeBridge` caches the values by Activity and triggers `InputMethodManager.restartInput` on the matching Activity, which makes `TawcSurfaceView.onCreateInputConnection` rebuild its `EditorInfo` with the new fields.

@@ -827,6 +827,43 @@ fn test_caps_only_content_type_change_keeps_ime_session() {
     assert_compositor_clean();
 }
 
+/// Saya: the page field's inputmode and enterkeyhint (from the bridge;
+/// Chrome's text-input carries neither) pick the keyboard over a plain text
+/// field, never over the client's own purpose.
+#[test]
+fn test_page_input_hint_over_plain_text_only() {
+    const NUMBER: i32 = 0x2;
+    const PASSWORD: i32 = ANDROID_TYPE_CLASS_TEXT | 0x80;
+    const IME_MASK_ACTION: i32 = 0xff;
+    const IME_ACTION_GO: i32 = 2;
+    tawc_integration::helpers::test_init();
+    let mut app = start_wayland_debug_text_input(INPUT_BACKEND, WAYLAND_DEBUG_ENV);
+    wait_for_editor_input_type(ANDROID_TYPE_CLASS_TEXT, "plain field");
+
+    adb::set_input_hint("numeric", "go").expect("hint numeric");
+    wait_for_editor_input_type(NUMBER, "numeric hint");
+    let (_, ime_options) = adb::focused_editor_info().expect("editor info");
+    assert_eq!(ime_options & IME_MASK_ACTION, IME_ACTION_GO, "enterkeyhint=go");
+    let restarts = adb::ime_restarts().expect("restarts");
+    adb::set_input_hint("numeric", "go").expect("same hint again");
+    adb::ic_commit_text("1").expect("commit '1'");
+    app.wait_for_text("1", TIMEOUT).expect("digit typed under the hint");
+    assert_eq!(adb::ime_restarts().expect("restarts after"), restarts, "same hint restarted input");
+
+    adb::set_input_hint("", "").expect("clear hint");
+    wait_for_editor_input_type(ANDROID_TYPE_CLASS_TEXT, "hint cleared");
+    app.stop().expect("debug app crashed or failed to stop cleanly");
+
+    let mut pw = start_wayland_debug_text_input(INPUT_BACKEND, "TAWC_DEBUG_CONTENT_PURPOSE=password");
+    wait_for_editor_input_type(PASSWORD, "password field");
+    adb::set_input_hint("numeric", "").expect("hint numeric on password");
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(adb::focused_editor_info().expect("editor info").0, PASSWORD, "hint overrode password");
+    adb::set_input_hint("", "").expect("clear hint");
+    pw.stop().expect("debug app crashed or failed to stop cleanly");
+    assert_compositor_clean();
+}
+
 /// Chrome disables and re-enables text-input after a script edits the
 /// field (and when focus moves to the next field): the keyboard stays up.
 #[test]

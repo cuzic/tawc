@@ -103,8 +103,30 @@ object NativeBridge {
 
     fun imeEditorInfoForActivity(activityId: String): Pair<Int, Int> =
         synchronized(imeEditorInfoByActivity) {
-            imeEditorInfoByActivity[activityId] ?: (EditorInfo.TYPE_CLASS_TEXT to 0)
+            val (type, flags) = imeEditorInfoByActivity[activityId] ?: (EditorInfo.TYPE_CLASS_TEXT to 0)
+            val (hintType, hintAction) = inputHintByActivity[activityId] ?: return@synchronized type to flags
+            // Over a plain text field only: the client's own purpose (password, URL, number) wins.
+            val plain = type and (EditorInfo.TYPE_MASK_CLASS or EditorInfo.TYPE_MASK_VARIATION) ==
+                EditorInfo.TYPE_CLASS_TEXT
+            (if (plain && hintType != 0) hintType else type) to (flags or hintAction)
         }
+
+    /** What the focused field itself asks for, beyond Wayland's content type
+     *  (Saya: the page's inputmode and enterkeyhint): `(inputType or 0,
+     *  IME action or 0)`, null when it asks nothing. Guarded by
+     *  [imeEditorInfoByActivity]'s lock. */
+    private val inputHintByActivity = HashMap<String, Pair<Int, Int>>()
+
+    fun setInputHint(activityId: String, hint: Pair<Int, Int>?) {
+        val changed = synchronized(imeEditorInfoByActivity) {
+            val before = imeEditorInfoForActivity(activityId)
+            if (hint == null) inputHintByActivity.remove(activityId) else inputHintByActivity[activityId] = hint
+            imeEditorInfoForActivity(activityId) != before
+        }
+        if (changed) mainHandler.post {
+            serviceRef?.get()?.getActivity(activityId)?.restartInputFromCompositor()
+        }
+    }
 
     fun replayPendingKeyboardForActivity(activityId: String, activity: CompositorActivity) {
         val shouldShow = synchronized(pendingKeyboardShownByActivity) {
@@ -121,6 +143,7 @@ object NativeBridge {
         }
         synchronized(imeEditorInfoByActivity) {
             imeEditorInfoByActivity.remove(activityId)
+            inputHintByActivity.remove(activityId)
         }
     }
 

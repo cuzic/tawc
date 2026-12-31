@@ -654,8 +654,10 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
             val (inputType, extraFlags) = NativeBridge.imeEditorInfoForActivity(activityId)
             outAttrs.inputType = inputType
-            outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or
-                EditorInfo.IME_ACTION_NONE or extraFlags
+            val action = (extraFlags and EditorInfo.IME_MASK_ACTION).takeIf { it != 0 }
+                ?: EditorInfo.IME_ACTION_NONE
+            outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or action or
+                (extraFlags and EditorInfo.IME_MASK_ACTION.inv())
             return TawcInputConnection(this)
         }
 

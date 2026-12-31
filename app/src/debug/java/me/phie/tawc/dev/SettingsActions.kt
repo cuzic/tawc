@@ -48,6 +48,7 @@ internal object SettingsActions {
         ActionRegistry.register("set-pointer-emulation", SetPointerEmulationAction)
         ActionRegistry.register("get-pointer-emulation", GetPointerEmulationAction)
         ActionRegistry.register("set-page-fullscreen", SetPageFullscreenAction)
+        ActionRegistry.register("set-input-hint", SetInputHintAction)
         ActionRegistry.register("set-ando", SetAndoAction)
         ActionRegistry.register("get-ando", GetAndoAction)
     }
@@ -123,6 +124,19 @@ internal object SettingsActions {
             Settings.pointerEmulation = mode
             NativeBridge.nativeSetPointerEmulation(mode.ordinal)
             ctx.out(mode.key)
+            return 0
+        }
+    }
+
+    /** Saya: what the bridge does when a page field with inputmode or
+     *  enterkeyhint takes focus (`--arg mode=… enter=…`; neither clears). */
+    private object SetInputHintAction : BrokerAction {
+        override fun run(args: Map<String, String>, ctx: ActionContext): Int {
+            DevActivityTracker.liveActivities()
+                .filterIsInstance<me.phie.tawc.compositor.CompositorActivity>()
+                .lastOrNull()
+                ?.let { me.phie.tawc.saya.SayaBridge.activityId = it.activityId }
+            me.phie.tawc.saya.SayaBridge.setInputHint(args["mode"].orEmpty(), args["enter"].orEmpty())
             return 0
         }
     }

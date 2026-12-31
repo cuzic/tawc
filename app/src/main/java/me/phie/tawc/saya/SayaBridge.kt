@@ -5,7 +5,9 @@ import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.util.Log
+import android.view.inputmethod.EditorInfo
 import me.phie.tawc.compositor.NativeBridge
 import org.json.JSONObject
 import java.io.DataInputStream
@@ -102,6 +104,7 @@ object SayaBridge {
             if (out === stream) {
                 out = null
                 setPageFullscreen(false)
+                setInputHint("", "")
                 main.post { SayaLocation.unwatch(); SayaNfc.stop() }
             }
             conn.close()
@@ -117,6 +120,7 @@ object SayaBridge {
             "page.fullscreen" -> setPageFullscreen(m.optBoolean("value"))
             "tab.activated" -> m.optJSONObject("tab")?.let(::activeTab)
             "tab.updated" -> m.optJSONObject("tab")?.takeIf { it.optBoolean("active") }?.let(::activeTab)
+            "input.hint" -> setInputHint(m.optString("mode"), m.optString("enter"))
             "" -> {
                 if (!m.optBoolean("ok", true)) Log.w(TAG, "bridge op ${m.opt("id")} failed: ${m.opt("error")}")
                 pending.remove(m.optInt("id"))?.let { cb -> main.post { cb(m) } }
@@ -139,6 +143,33 @@ object SayaBridge {
             NativeBridge.nativeOnActivityFullscreenChanged(it, value)
             NativeBridge.setActivityFullscreen(it, value)
         }
+    }
+
+    /** The focused field's inputmode and enterkeyhint (content.js; also the
+     *  debug `set-input-hint`): Chrome's Wayland text-input sends neither. */
+    fun setInputHint(mode: String, enter: String) {
+        activityId?.let { NativeBridge.setInputHint(it, inputHint(mode, enter)) }
+    }
+
+    /** `(inputType or 0, IME action or 0)` for an inputmode and enterkeyhint,
+     *  null for neither. Not next/previous: the action key sends Enter. */
+    fun inputHint(mode: String, enter: String): Pair<Int, Int>? {
+        val type = when (mode) {
+            "numeric" -> InputType.TYPE_CLASS_NUMBER
+            "decimal" -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            "tel" -> InputType.TYPE_CLASS_PHONE
+            "email" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            "url" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            else -> 0
+        }
+        val action = when (enter.ifEmpty { if (mode == "search") "search" else "" }) {
+            "go" -> EditorInfo.IME_ACTION_GO
+            "done" -> EditorInfo.IME_ACTION_DONE
+            "search" -> EditorInfo.IME_ACTION_SEARCH
+            "send" -> EditorInfo.IME_ACTION_SEND
+            else -> 0
+        }
+        return if (type == 0 && action == 0) null else type to action
     }
 
     /** An item chosen in the extension's tab menu (`menu.run`: item, and the url and title of the tab Chrome is back on), on the main thread. */
