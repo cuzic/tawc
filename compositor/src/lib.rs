@@ -274,6 +274,24 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeStartComp
         log::error!("nativeStartCompositor: previous compositor thread never exited");
         return 0;
     }
+    // Create the channels here, BEFORE the compositor thread starts,
+    // so JNI calls (especially `nativeRegisterActivitySurface`) can
+    // immediately enqueue events. The calloop channel is durable —
+    // events queue until the compositor thread plugs the receiver
+    // into its loop. Without this, the very first `surfaceCreated`
+    // (which fires within milliseconds of `bindService`) would race
+    // the compositor thread's `create_*_channel` calls and silently
+    // drop. Before `Running` too: a caller that sees it running (the
+    // launcher reserving a splash host) sends at once.
+    let touch_channel = input::create_touch_channel();
+    let pointer_channel = input::create_pointer_channel();
+    let text_input_channel = text_input::create_text_input_channel();
+    let clipboard_channel = clipboard::create_clipboard_channel();
+    let surface_event_channel = host::create_surface_event_channel();
+    let (state_query_sender, state_query_channel) =
+        smithay::reexports::calloop::channel::channel();
+    *STATE_QUERY_SENDER.lock().unwrap() = Some(state_query_sender);
+
     *phase = Phase::Running;
     RUNNING.store(true, Ordering::SeqCst);
     drop(phase);
@@ -305,23 +323,6 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeStartComp
             bridge::spawn();
         });
     }
-
-    // Create the channels here, BEFORE the compositor thread starts,
-    // so JNI calls (especially `nativeRegisterActivitySurface`) can
-    // immediately enqueue events. The calloop channel is durable —
-    // events queue until the compositor thread plugs the receiver
-    // into its loop. Without this, the very first `surfaceCreated`
-    // (which fires within milliseconds of `bindService`) would race
-    // the compositor thread's `create_*_channel` calls and silently
-    // drop.
-    let touch_channel = input::create_touch_channel();
-    let pointer_channel = input::create_pointer_channel();
-    let text_input_channel = text_input::create_text_input_channel();
-    let clipboard_channel = clipboard::create_clipboard_channel();
-    let surface_event_channel = host::create_surface_event_channel();
-    let (state_query_sender, state_query_channel) =
-        smithay::reexports::calloop::channel::channel();
-    *STATE_QUERY_SENDER.lock().unwrap() = Some(state_query_sender);
 
     let initial_scale = sanitize_output_scale(output_scale as f64).unwrap_or(DEFAULT_OUTPUT_SCALE);
     let initial_physical_size = (display_width_px, display_height_px);

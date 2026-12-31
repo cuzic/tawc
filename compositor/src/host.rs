@@ -268,17 +268,8 @@ static SURFACE_EVENT_SENDER: OnceLock<Mutex<Option<Sender<SurfaceEvent>>>> = Onc
 /// compositor startup from `event_loop::run`.
 pub fn set_surface_event_sender(sender: Sender<SurfaceEvent>) {
     let cell = SURFACE_EVENT_SENDER.get_or_init(|| Mutex::new(None));
-    let mut guard = cell.lock().unwrap();
-    for event in PENDING_REGISTERS.lock().unwrap().drain(..) {
-        let _ = sender.send(event);
-    }
-    *guard = Some(sender);
+    *cell.lock().unwrap() = Some(sender);
 }
-
-/// Registers that arrived before the compositor's loop was up. On a first
-/// start the Activity's surface can be ready before the loop is; dropping
-/// its Register left the window waiting on its splash forever.
-static PENDING_REGISTERS: Mutex<Vec<SurfaceEvent>> = Mutex::new(Vec::new());
 
 /// Drop the sender. Called when the event loop exits.
 pub fn clear_surface_event_sender() {
@@ -291,29 +282,10 @@ pub fn clear_surface_event_sender() {
 /// is currently running (e.g. between `nativeStopCompositor` and
 /// `nativeStartCompositor`) or the event loop has gone away.
 pub fn send_surface_event(event: SurfaceEvent) -> bool {
-    let cell = SURFACE_EVENT_SENDER.get_or_init(|| Mutex::new(None));
-    let guard = cell.lock().unwrap();
-    if let Some(sender) = guard.as_ref() {
-        return sender.send(event).is_ok();
-    }
-    let mut pending = PENDING_REGISTERS.lock().unwrap();
-    match event {
-        SurfaceEvent::Register { .. } => {
-            pending.push(event);
-            return true;
+    if let Some(cell) = SURFACE_EVENT_SENDER.get() {
+        if let Some(sender) = cell.lock().unwrap().as_ref() {
+            return sender.send(event).is_ok();
         }
-        SurfaceEvent::SurfaceDestroyed { ref activity_id }
-        | SurfaceEvent::ActivityDestroyed { ref activity_id } => {
-            pending.retain(|e| match e {
-                SurfaceEvent::Register { activity_id: a, native_window, .. } if a == activity_id => {
-                    // the ref ANativeWindow_fromSurface took for this Register
-                    unsafe { ndk_sys::ANativeWindow_release(*native_window as *mut _) };
-                    false
-                }
-                _ => true,
-            });
-        }
-        _ => {}
     }
     false
 }

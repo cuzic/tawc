@@ -633,6 +633,16 @@ senders go into global `Mutex<Option<…>>` slots; events queue safely
 in the channel buffer until the compositor thread plugs the receivers
 into its event loop.
 
+They are created before the phase turns `Running`, too. The launcher
+reserves a splash host from a worker thread as soon as
+`nativeIsCompositorRunning` says so; on a cold start (the app's process
+just started by a launcher tap) it could see `Running` before the
+surface-event sender existed, every retry failed at once, and the window
+opened in a task of its own while the splash waited. Checked on the
+emulator by hand: force-stop, then tap a launch card; it failed in two
+of three tries before and in none of six after. A warm process doesn't
+hit the window, so `launch_splash` can't catch it.
+
 ### Deferred EGL surface creation
 
 The compositor thread sets up its EGL display + context up front via
