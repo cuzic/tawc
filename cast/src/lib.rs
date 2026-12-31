@@ -339,7 +339,9 @@ impl AccessUnits {
 }
 
 /// Times for PCM that comes in packets: each follows the last without a
-/// gap, so they only grow, and start over at the present after a pause.
+/// gap, and starts over at the present once that is 100 ms off either way.
+/// Silence only fills up to the present: filling ahead of it, then the late
+/// sound following, put the sound further behind the picture each time.
 pub struct SampleClock {
     rate: u64,
     next: u64,
@@ -354,9 +356,28 @@ impl SampleClock {
 
     /// The time of `frames` frames arriving at `now_us`.
     pub fn next(&mut self, now_us: u64, frames: u32) -> u64 {
-        if now_us.saturating_sub(self.next) > Self::GAP_US {
+        if now_us.abs_diff(self.next) > Self::GAP_US {
+            if self.next > now_us {
+                log::info!("cast: audio {} ms ahead, back to now", (self.next - now_us) / 1000);
+            }
             self.next = now_us;
         }
+        self.take(frames)
+    }
+
+    /// Silence from the last packet up to `now_us`: its time and frames.
+    /// After a long pause, none: the next packet starts over.
+    pub fn silence(&mut self, now_us: u64) -> Option<(u64, u32)> {
+        let behind = now_us.saturating_sub(self.next);
+        if behind > 1_000_000 {
+            self.next = now_us;
+            return None;
+        }
+        let frames = (behind * self.rate / 1_000_000) as u32;
+        (frames > 0).then(|| (self.take(frames), frames))
+    }
+
+    fn take(&mut self, frames: u32) -> u64 {
         let t = self.next;
         self.next += frames as u64 * 1_000_000 / self.rate;
         t
@@ -431,5 +452,15 @@ mod tests {
         assert_eq!(c.next(1_050_000, 480), 1_020_000);
         // A pause longer than 100 ms: the present.
         assert_eq!(c.next(2_000_000, 480), 2_000_000);
+        // Silence fills only up to the present, and the sound goes on from there.
+        assert_eq!(c.silence(2_300_000), Some((2_010_000, 13_920)));
+        assert_eq!(c.next(2_310_000, 480), 2_300_000);
+        assert_eq!(c.silence(2_305_000), None, "nothing to fill");
+        // Packets faster than time, past 100 ms: the present.
+        assert_eq!(c.next(2_310_000, 48_000), 2_310_000);
+        assert_eq!(c.next(2_320_000, 480), 2_320_000);
+        // A long pause: no silence, the next packet starts over.
+        assert_eq!(c.silence(9_000_000), None);
+        assert_eq!(c.next(9_000_500, 480), 9_000_000);
     }
 }

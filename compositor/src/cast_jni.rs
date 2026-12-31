@@ -313,14 +313,16 @@ fn fill_silence() {
     const QUIET_US: u64 = 200_000;
     let mut state = STATE.lock().unwrap();
     let State::Casting(Session { audio: Some(a), caster, .. }) = &mut *state else { return };
-    let gap = now_us().saturating_sub(a.fed);
-    if gap > QUIET_US {
-        let frames = (gap.min(2 * QUIET_US) * AUDIO_RATE as u64 / 1_000_000) as usize;
-        feed(a, caster, &vec![0u8; frames * 4]);
+    let now = now_us();
+    if now.saturating_sub(a.fed) > QUIET_US {
+        if let Some((t, frames)) = a.clock.silence(now) {
+            feed(a, caster, &vec![0u8; frames as usize * 4], t);
+        }
     }
 }
 
-fn feed(a: &mut Audio, caster: &Caster, pcm: &[u8]) {
+/// `pcm` timed from `t` (SampleClock), one buffer after another.
+fn feed(a: &mut Audio, caster: &Caster, pcm: &[u8], t: u64) {
     a.fed = now_us();
     let mut at = 0;
     while at < pcm.len() {
@@ -333,7 +335,7 @@ fn feed(a: &mut Audio, caster: &Caster, pcm: &[u8]) {
         for (d, s) in buf.iter_mut().zip(&pcm[at..at + n]) {
             d.write(*s);
         }
-        let t = a.clock.next(now_us(), (n / 4) as u32);
+        let t = t + (at / 4) as u64 * 1_000_000 / AUDIO_RATE as u64;
         let _ = a.codec.0.queue_input_buffer(b, 0, n, t, 0);
         if n == 0 {
             break;
@@ -437,7 +439,8 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastFeed(
     }
     // SAFETY: i8 and u8 have the same layout.
     let pcm = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len()) };
-    feed(a, caster, pcm);
+    let t = a.clock.next(now_us(), (pcm.len() / 4) as u32);
+    feed(a, caster, pcm, t);
 }
 
 /// Stop the receiver's mirroring app and close everything. Idempotent; blocks.
