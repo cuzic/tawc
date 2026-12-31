@@ -699,11 +699,18 @@ impl TawcState {
         &mut self,
         toplevel: &ToplevelSurface,
     ) -> crate::desktop::HostAssignment {
+        // Saya: a program's further root windows (Chrome's popups, a second
+        // window) join its first window's host, so one program is one card.
+        let existing = if self.single_activity_mode {
+            self.hosts.keys().next().cloned()
+        } else {
+            toplevel.wl_surface().client().and_then(|c| self.desktop.host_of_client(&c))
+        };
         self.desktop.assign_wayland_toplevel(
             toplevel.wl_surface().clone(),
             toplevel.parent(),
-            self.single_activity_mode,
-            self.hosts.keys().next().cloned(),
+            self.single_activity_mode || existing.is_some(),
+            existing,
         )
     }
 

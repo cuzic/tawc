@@ -11,6 +11,9 @@ import org.json.JSONObject
 import me.phie.tawc.install.InstallationStore
 import me.phie.tawc.launcher.EntryLauncher
 import me.phie.tawc.launcher.LauncherEntry
+import me.phie.tawc.launcher.LaunchRegistry
+import me.phie.tawc.compositor.NativeBridge
+import me.phie.tawc.terminal.TerminalSessions
 import kotlin.concurrent.thread
 
 /** What Saya opens when it starts: its own screen (the launcher), Chrome, or Chrome on Netflix. The user picks. */
@@ -39,8 +42,41 @@ internal object SayaStartup {
             .show()
     }
 
+    /** Saya's last screen was a window (Chrome), not its own: the icon goes back there, as Android's does to an app's last screen. */
+    @Volatile var windowLast = false
+
+    private fun windowId(task: ActivityManager.AppTask) =
+        runCatching { task.taskInfo.baseIntent.data?.takeIf { it.scheme == "tawc" }?.lastPathSegment }.getOrNull()
+
+    /** Window tasks this process opened; not the cards left from before an update, which hold nothing. */
+    private fun windowTasks(context: Context, live: Boolean = true) = context.getSystemService(ActivityManager::class.java).appTasks
+        .filter { t -> windowId(t)?.let { (LaunchRegistry.get(it) != null || NativeBridge.wasSpawned(it)) == live } == true }
+
+    /** Bring Chrome's window to the front; false when there is none. */
+    fun showWindow(context: Context): Boolean =
+        windowTasks(context).firstOrNull()?.apply { moveToFront() } != null
+
+    /** The icon, when Saya's last screen was a window: that window, not Saya's own screen. */
+    fun resumeWindow(context: Context) = windowLast && showWindow(context)
+
+    /** Hide Saya's own card while a window is open and no shell runs, so recents shows Saya as one card (Chrome). */
+    fun hideOwnCard(activity: Activity, hide: Boolean) {
+        activity.getSystemService(ActivityManager::class.java).appTasks
+            .firstOrNull { runCatching { it.taskInfo.taskId == activity.taskId }.getOrDefault(false) }
+            ?.setExcludeFromRecents(hide && TerminalSessions.all().isEmpty() && windowTasks(activity).isNotEmpty())
+    }
+
+    /** Remove recents cards left from before an update: tapping one would show nothing. */
+    fun dropStaleCards(context: Context) {
+        windowTasks(context, live = false)
+            .filter { runCatching { !it.taskInfo.isRunning }.getOrDefault(false) } // not one opening right now
+            .forEach { runCatching { it.finishAndRemoveTask() } }
+    }
+
     /** From the launcher's first start. A running Chrome keeps its window: this is only for a cold start. */
     fun maybeStart(activity: Activity) {
+        dropStaleCards(activity)
+        if (resumeWindow(activity)) return
         val choice = current(activity)
         if (choice == "launcher") return
         Log.i("saya", "startup: $choice")
@@ -65,13 +101,11 @@ internal object SayaStartup {
         SayaPower.wake()
         if (SayaBridge.connected) {
             if (url != null) SayaBridge.send("tabs.create", JSONObject().put("url", url))
-            // Chrome's window is a compositor task keyed tawc://activity/<id>
-            app.getSystemService(ActivityManager::class.java).appTasks
-                .firstOrNull { runCatching { it.taskInfo.baseIntent.data?.scheme == "tawc" }.getOrDefault(false) }
-                ?.moveToFront()
+            showWindow(app)
             done(true)
             return
         }
+        dropStaleCards(app)
         val main = Handler(Looper.getMainLooper())
         thread(name = "saya-chrome") {
             val inst = InstallationStore(app).load(SayaWelcomeActivity.INSTALL_ID)

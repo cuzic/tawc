@@ -125,10 +125,10 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         getSystemService(android.app.NotificationManager::class.java)?.cancel(id, 0) // "window is ready" (NativeBridge.spawnActivity)
         launchId = intent.getStringExtra(EXTRA_LAUNCH_ID)
         val launch = launchId?.let { LaunchRegistry.get(it) }
-        if (launchId != null && launch == null) {
-            // A launch splash restored after the process died, or already
-            // closed: nothing will ever map into it.
-            finishAndRemoveTask()
+        if (if (launchId != null) launch == null else !NativeBridge.wasSpawned(id)) {
+            // A card from before the process died (an update), or a closed
+            // splash: nothing will ever map into it. Saya: Chrome again instead.
+            me.phie.tawc.saya.SayaStartup.openChrome(this, null) { finishAndRemoveTask() }
             return
         }
         if (NativeBridge.consumePendingFinishActivity(activityId)) {
@@ -229,6 +229,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     // in its own task stops the opener's host, and a minimised popup takes no input.
     override fun onStart() {
         super.onStart()
+        me.phie.tawc.saya.SayaStartup.windowLast = true
         if (startedHosts++ == 0) {
             me.phie.tawc.saya.SayaPower.visible(true)
             me.phie.tawc.saya.SayaBridge.send("window.visible", org.json.JSONObject().put("value", true))
@@ -457,8 +458,9 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
 
     fun setTaskMetadata(window: OpenWindow) {
         if (!initialized || window.activityId != activityId) return
-        val label = window.title.ifBlank {
-            window.desktopName.ifBlank {
+        // Saya: the app's name, not the page's title ("Chrome (Saya)", applyTaskDescription)
+        val label = window.desktopName.ifBlank {
+            window.title.ifBlank {
                 window.appId.ifBlank { getString(me.phie.tawc.R.string.app_name) }
             }
         }
@@ -481,7 +483,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
                 return@launch
             }
             @Suppress("DEPRECATION")
-            setTaskDescription(ActivityManager.TaskDescription(label, icon))
+            setTaskDescription(ActivityManager.TaskDescription("${label.removePrefix("Google ")} (Saya)", icon?.let { sayaBadged(it) })) // Saya: "Chrome (Saya)", apart from Android's Chrome
         }
     }
 
@@ -541,6 +543,20 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
             maxOf(system.right, ime.right),
             maxOf(system.bottom, ime.bottom),
         )
+    }
+
+    /** Saya: the window's icon with Saya's in its lower right corner, so Saya's Chrome tells from Chrome. */
+    private fun sayaBadged(icon: Bitmap): Bitmap {
+        val size = taskIconSizePx()
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawBitmap(icon, null, android.graphics.Rect(0, 0, size, size), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        val badge = size * 9 / 20
+        packageManager.getApplicationIcon(applicationInfo).apply {
+            setBounds(size - badge, size - badge, size, size)
+            draw(canvas)
+        }
+        return out
     }
 
     private fun taskIconSizePx(): Int = (TASK_ICON_SIZE_DP * resources.displayMetrics.density).toInt()

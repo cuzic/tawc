@@ -226,10 +226,22 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (consumeCommand(intent)) refresh()
+        else if (intent.hasCategory(Intent.CATEGORY_LAUNCHER)) me.phie.tawc.saya.SayaStartup.resumeWindow(this)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        me.phie.tawc.saya.SayaStartup.hideOwnCard(this, false)
+    }
+
+    override fun onStop() {
+        me.phie.tawc.saya.SayaStartup.hideOwnCard(this, true)
+        super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
+        me.phie.tawc.saya.SayaStartup.windowLast = false
         refresh()
     }
 

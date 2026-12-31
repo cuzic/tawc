@@ -57,6 +57,14 @@ impl DesktopRegistry {
         }
     }
 
+    /// The host of a window of `client`, if it has one.
+    pub fn host_of_client(&self, client: &smithay::reexports::wayland_server::Client) -> Option<ActivityId> {
+        self.surface_to_host
+            .iter()
+            .find(|(s, _)| s.client().as_ref() == Some(client))
+            .map(|(_, h)| h.clone())
+    }
+
     pub fn foreground_host(&self) -> Option<&ActivityId> {
         self.foreground_host.as_ref()
     }

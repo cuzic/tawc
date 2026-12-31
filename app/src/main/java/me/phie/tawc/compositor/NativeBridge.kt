@@ -60,6 +60,10 @@ object NativeBridge {
     private var serviceRef: WeakReference<CompositorService>? = null
     private val fullscreenByActivity = mutableMapOf<String, Boolean>()
     private val pendingFinishActivities = mutableSetOf<String>()
+    /** Window ids this process asked for: any other non-launch id is a recents card from before the process died. */
+    private val spawnedActivities = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun wasSpawned(activityId: String) = activityId in spawnedActivities
 
     /** Process start ([CompositorService.ensureActivation]): reverse-JNI
      *  needs a context before any service exists. */
@@ -443,6 +447,7 @@ object NativeBridge {
      */
     @JvmStatic
     fun spawnActivity(activityId: String) {
+        spawnedActivities.add(activityId)
         mainHandler.post {
             val ctx = appContext ?: run {
                 Log.e(TAG, "spawnActivity($activityId): no appContext yet")
