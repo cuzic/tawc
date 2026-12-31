@@ -82,6 +82,8 @@ struct Audio {
     origin: u64,
     /// now_us() of the last PCM in, real or silence
     fed: u64,
+    /// Packets dropped to catch up with the present (SampleClock), logged
+    dropped: u32,
     /// AAC goes out with an ADTS header: an LG webOS TV played raw AAC silent.
     /// shortcut: not yet heard on a Dongle R 4K, which played raw AAC; check it there.
     adts: bool,
@@ -243,7 +245,7 @@ fn connect(host: String, port: jint, v: Video) -> Result<Session, CastError> {
     let audio = audio
     .and_then(|c| c.0.start().map(|()| c).map_err(|e| CastError::Encoder(e.to_string())));
     let audio = match audio {
-        Ok(codec) => Some(Audio { codec, clock: SampleClock::new(AUDIO_RATE as u32), origin, fed: now_us(), adts: aac }),
+        Ok(codec) => Some(Audio { codec, clock: SampleClock::new(AUDIO_RATE as u32), origin, fed: now_us(), dropped: 0, adts: aac }),
         Err(e) => {
             log::warn!("cast: video only: {e}");
             None
@@ -439,8 +441,13 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeCastFeed(
     }
     // SAFETY: i8 and u8 have the same layout.
     let pcm = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len()) };
-    let t = a.clock.next(now_us(), (pcm.len() / 4) as u32);
-    feed(a, caster, pcm, t);
+    match a.clock.next(now_us(), (pcm.len() / 4) as u32) {
+        Some(t) => feed(a, caster, pcm, t),
+        None => {
+            a.dropped += 1;
+            log::info!("cast: audio ahead of time, {} packets dropped so far", a.dropped);
+        }
+    }
 }
 
 /// Stop the receiver's mirroring app and close everything. Idempotent; blocks.

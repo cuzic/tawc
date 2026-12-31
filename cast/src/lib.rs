@@ -339,9 +339,10 @@ impl AccessUnits {
 }
 
 /// Times for PCM that comes in packets: each follows the last without a
-/// gap, and starts over at the present once that is 100 ms off either way.
-/// Silence only fills up to the present: filling ahead of it, then the late
-/// sound following, put the sound further behind the picture each time.
+/// gap, starting over at the present once that is 100 ms past. A packet that
+/// would be over 30 ms ahead of the present is dropped instead: sound that
+/// came late in a burst after a stall stayed that much behind the picture,
+/// and lips show 50 ms. Silence only fills up to the present.
 pub struct SampleClock {
     rate: u64,
     next: u64,
@@ -349,20 +350,21 @@ pub struct SampleClock {
 
 impl SampleClock {
     const GAP_US: u64 = 100_000;
+    const AHEAD_US: u64 = 30_000;
 
     pub fn new(rate: u32) -> Self {
         Self { rate: rate as u64, next: 0 }
     }
 
-    /// The time of `frames` frames arriving at `now_us`.
-    pub fn next(&mut self, now_us: u64, frames: u32) -> u64 {
-        if now_us.abs_diff(self.next) > Self::GAP_US {
-            if self.next > now_us {
-                log::info!("cast: audio {} ms ahead, back to now", (self.next - now_us) / 1000);
-            }
+    /// The time of `frames` frames arriving at `now_us`; None: drop them.
+    pub fn next(&mut self, now_us: u64, frames: u32) -> Option<u64> {
+        if now_us.saturating_sub(self.next) > Self::GAP_US {
             self.next = now_us;
         }
-        self.take(frames)
+        if self.next.saturating_sub(now_us) > Self::AHEAD_US {
+            return None;
+        }
+        Some(self.take(frames))
     }
 
     /// Silence from the last packet up to `now_us`: its time and frames.
@@ -446,21 +448,23 @@ mod tests {
     #[test]
     fn packets_follow_each_other_and_start_over_after_a_pause() {
         let mut c = SampleClock::new(48_000);
-        assert_eq!(c.next(1_000_000, 480), 1_000_000);
+        assert_eq!(c.next(1_000_000, 480), Some(1_000_000));
         // Came early or a bit late: right after the last, 10 ms on.
-        assert_eq!(c.next(1_005_000, 480), 1_010_000);
-        assert_eq!(c.next(1_050_000, 480), 1_020_000);
+        assert_eq!(c.next(1_005_000, 480), Some(1_010_000));
+        assert_eq!(c.next(1_050_000, 480), Some(1_020_000));
         // A pause longer than 100 ms: the present.
-        assert_eq!(c.next(2_000_000, 480), 2_000_000);
+        assert_eq!(c.next(2_000_000, 480), Some(2_000_000));
         // Silence fills only up to the present, and the sound goes on from there.
         assert_eq!(c.silence(2_300_000), Some((2_010_000, 13_920)));
-        assert_eq!(c.next(2_310_000, 480), 2_300_000);
+        assert_eq!(c.next(2_310_000, 480), Some(2_300_000));
         assert_eq!(c.silence(2_305_000), None, "nothing to fill");
-        // Packets faster than time, past 100 ms: the present.
-        assert_eq!(c.next(2_310_000, 48_000), 2_310_000);
-        assert_eq!(c.next(2_320_000, 480), 2_320_000);
+        // A burst: up to 30 ms ahead goes out, past that is dropped until time catches up.
+        assert_eq!(c.next(2_310_000, 960), Some(2_310_000));
+        assert_eq!(c.next(2_310_000, 960), Some(2_330_000));
+        assert_eq!(c.next(2_310_000, 960), None);
+        assert_eq!(c.next(2_330_000, 480), Some(2_350_000));
         // A long pause: no silence, the next packet starts over.
         assert_eq!(c.silence(9_000_000), None);
-        assert_eq!(c.next(9_000_500, 480), 9_000_000);
+        assert_eq!(c.next(9_000_500, 480), Some(9_000_000));
     }
 }
