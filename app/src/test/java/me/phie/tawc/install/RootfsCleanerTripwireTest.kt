@@ -50,6 +50,12 @@ class RootfsCleanerTripwireTest {
         "install/pkgbootstrap/PackageBootstrapInstaller.kt" to "bootstrap workspace scratch",
         "install/distro/arch/ArchPacmanCommon.kt" to "in-rootfs pacman cleanup",
         "install/distro/voidlinux/VoidCommon.kt" to "in-rootfs xbps cleanup",
+        // Saya: day-old dirs of picked / saved files in a live rootfs's /tmp.
+        "saya/SayaPortal.kt" to "age sweep of rootfs /tmp/saya-picked, saya-saved",
+        // Saya: its assets' staging under <filesDir>, laid again on each refresh.
+        "saya/SayaInstallProvider.kt" to "saya asset staging",
+        // Saya: day-old shared files under the app's cache.
+        "saya/SayaDevice.kt" to "age sweep of cache/saya-share",
     )
 
     private val pattern =
