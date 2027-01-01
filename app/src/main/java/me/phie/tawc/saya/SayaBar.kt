@@ -212,11 +212,16 @@ class SayaBar(context: Context) : LinearLayout(context) {
     }
     private val hidePeek = Runnable { peek.visibility = View.GONE }
 
-    /** A touch on the page: in fullscreen, show [peek] for a few seconds more. */
-    fun pageTouched() {
-        if (visibility != View.GONE) return
-        peek.visibility = View.VISIBLE
-        peek.removeCallbacks(hidePeek)
-        peek.postDelayed(hidePeek, 3000)
+    /** A touch on the page: in fullscreen, show [peek] for a few seconds more. It also ends editing the address, as a
+     *  browser does: true when the field was being edited, and the caller then gives the page the focus (the field shows the tab again). */
+    fun pageTouched(): Boolean {
+        if (visibility == View.GONE) {
+            peek.visibility = View.VISIBLE
+            peek.removeCallbacks(hidePeek)
+            peek.postDelayed(hidePeek, 3000)
+        }
+        if (!address.hasFocus()) return false
+        context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(address.windowToken, 0)
+        return true
     }
 }

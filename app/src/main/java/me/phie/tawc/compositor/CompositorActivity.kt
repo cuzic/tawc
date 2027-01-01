@@ -194,7 +194,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         surfaceView.isFocusableInTouchMode = true
         surfaceView.requestFocus()
         surfaceView.setOnTouchListener { v, event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) sayaBar.pageTouched()
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && sayaBar.pageTouched()) v.requestFocus()
             remoteTouch(event) || me.phie.tawc.saya.SayaZoom.onTouch(v, activityId, event) || dispatchTouchToCompositor(event)
         }
         showRemoteCover(me.phie.tawc.saya.SayaCastScreen.remote)
