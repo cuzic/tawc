@@ -52,6 +52,13 @@ class SayaBar(context: Context) : LinearLayout(context) {
                 go
             }
         }
+        // an extension's page shows its name (its URL is an ID); editing starts from the URL
+        address.setOnFocusChangeListener { _, focused ->
+            if (tabUrl.isNotEmpty() && address.text.toString() != shown(focused)) {
+                address.setText(shown(focused))
+                if (focused) address.selectAll()
+            }
+        }
         addView(address, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(button("↻", "再読み込み") { SayaBridge.send("page.reload") })
         addView(button("▢", "タブ") { showMenu() }.apply {
@@ -62,9 +69,13 @@ class SayaBar(context: Context) : LinearLayout(context) {
         SayaBridge.onActiveTab = { url, title ->
             tabUrl = url
             tabTitle = title
-            if (!address.hasFocus()) address.setText(url)
+            if (!address.hasFocus()) address.setText(shown(false))
         }
     }
+
+    /** The address field's text: the URL, or the tab's title for an extension's page while the field is not edited. */
+    private fun shown(editing: Boolean) =
+        if (!editing && tabUrl.startsWith("chrome-extension://") && tabTitle.isNotBlank()) tabTitle else tabUrl
 
     private fun open(text: String) {
         val url = SayaUrl.toUrl(text) ?: return
@@ -105,10 +116,12 @@ class SayaBar(context: Context) : LinearLayout(context) {
         // the tab's activation can reach the bridge after menu.run
         tabUrl = args.optString("url", tabUrl)
         tabTitle = args.optString("title", tabTitle)
-        if (!address.hasFocus()) address.setText(tabUrl)
+        if (!address.hasFocus()) address.setText(shown(false))
         when (args.optString("item")) {
             "newTab" -> {
                 SayaBridge.send("tabs.create", JSONObject().put("url", "about:blank"))
+                tabUrl = "" // the field starts empty, not from the last tab's URL
+                tabTitle = ""
                 address.setText("")
                 address.requestFocus()
                 // no dialog took the window focus from the menu in Chrome, so the keyboard can show now
