@@ -232,6 +232,16 @@ class MediaPlayersTest {
     }
 
     @Test
+    fun `seekBy moves by the distance`() {
+        players.start()
+        plays(":1.20", "Playing")
+        appears("org.mpris.MediaPlayer2.vlc", ":1.20")
+        shown.next()
+        players.seekBy(":1.20", -10_000)
+        assertEquals(Triple(":1.20", "Seek", listOf(-10_000_000L)), commands.next())
+    }
+
+    @Test
     fun `a dismissed player comes back when it plays`() {
         players.start()
         plays(":1.20", "Playing")

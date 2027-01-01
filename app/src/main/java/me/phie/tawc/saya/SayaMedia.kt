@@ -98,6 +98,7 @@ internal object SayaMedia : MediaPlayers.Sink {
             override fun onSkipToNext() { SayaPower.wake(); s.from.next(owner) }
             override fun onSkipToPrevious() { SayaPower.wake(); s.from.previous(owner) }
             override fun onSeekTo(pos: Long) { SayaPower.wake(); s.from.seekTo(owner, pos) }
+            override fun onCustomAction(action: String, extras: Bundle?) { SayaPower.wake(); jump(action)?.let { s.from.seekBy(owner, it) } }
         }, main)
         s.session.setSessionActivity(tapIntent(owner))
         s.session.isActive = true
@@ -114,6 +115,8 @@ internal object SayaMedia : MediaPlayers.Sink {
         val state = if (p.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
         return PlaybackState.Builder()
             .setActions(actions)
+            // Android 13 and newer put these in the slots of a missing previous / next (Netflix has neither)
+            .apply { if (p.canSeek) for ((action, icon, label) in JUMPS) addCustomAction(action, label, icon) }
             .setState(state, p.positionMs, if (p.playing) p.rate.toFloat() else 0f, p.positionAtMs)
             .build()
     }
@@ -150,13 +153,15 @@ internal object SayaMedia : MediaPlayers.Sink {
             .setDeleteIntent(buttonIntent(p.owner, DISMISS))
         // Android 13 and newer take the buttons from the session; older ones from here
         val buttons = listOfNotNull(
-            if (p.canPrevious) button(p.owner, PREVIOUS, R.drawable.ic_media_skip_previous, "前へ") else null,
+            if (p.canPrevious) button(p.owner, PREVIOUS, R.drawable.ic_media_skip_previous, "前へ")
+            else if (p.canSeek) button(p.owner, BACK, JUMPS[0].second, JUMPS[0].third) else null,
             when {
                 p.playing && p.canPause -> button(p.owner, PAUSE, R.drawable.ic_media_pause, "一時停止")
                 !p.playing && p.canPlay -> button(p.owner, PLAY, R.drawable.ic_media_play, "再生")
                 else -> null
             },
-            if (p.canNext) button(p.owner, NEXT, R.drawable.ic_media_skip_next, "次へ") else null,
+            if (p.canNext) button(p.owner, NEXT, R.drawable.ic_media_skip_next, "次へ")
+            else if (p.canSeek) button(p.owner, FORWARD, JUMPS[1].second, JUMPS[1].third) else null,
         )
         buttons.forEach(b::addAction)
         b.style = Notification.MediaStyle().setMediaSession(s.session.sessionToken)
@@ -173,6 +178,11 @@ internal object SayaMedia : MediaPlayers.Sink {
     private const val NEXT = "next"
     private const val PREVIOUS = "previous"
     private const val DISMISS = "dismiss"
+    private const val BACK = "back10"
+    private const val FORWARD = "forward10"
+    /** The custom actions: 10 seconds back and forward, as video players' buttons. */
+    private val JUMPS = listOf(Triple(BACK, android.R.drawable.ic_media_rew, "10 秒戻る"), Triple(FORWARD, android.R.drawable.ic_media_ff, "10 秒進む"))
+    private fun jump(action: String?) = when (action) { BACK -> -10_000L; FORWARD -> 10_000L; else -> null }
 
     private fun button(owner: String, action: String, icon: Int, label: String) =
         Notification.Action.Builder(Icon.createWithResource(app, icon), label, buttonIntent(owner, action)).build()
@@ -208,6 +218,7 @@ internal object SayaMedia : MediaPlayers.Sink {
                 NEXT -> s.from.next(owner)
                 PREVIOUS -> s.from.previous(owner)
                 DISMISS -> s.from.dismiss(owner)
+                else -> jump(intent.getStringExtra(EXTRA_ACTION))?.let { s.from.seekBy(owner, it) }
             }
         }
     }

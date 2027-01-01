@@ -124,6 +124,13 @@ class MediaPlayers(
         readSoon(p)
     }
 
+    /** Forward (or back, below zero) by a distance: the notification's ±10 s. */
+    fun seekBy(owner: String, ms: Long) = later {
+        val p = players[owner] ?: return@later
+        call(p, PLAYER, "Seek", "x", listOf(ms * 1000))
+        readSoon(p)
+    }
+
     /** The user swiped it away: only playing brings it back. */
     fun dismiss(owner: String) = later { players[owner]?.let(::hide) }
 
