@@ -205,6 +205,30 @@ internal object TawcInstaller {
      * The stale stamp means the refresh (and toast) retries next start.
      */
     fun installAll(context: Context, store: InstallationStore) {
+        try {
+            installEach(context, store)
+        } finally {
+            startupRefresh.countDown()
+        }
+    }
+
+    /**
+     * Open once the app start's [installAll] is done. A refresh first removes the files it lays
+     * again (Saya's Chrome launcher among them), so a command started meanwhile (the first launch
+     * after an update, which starts Chrome at once) found them gone and the splash stayed up.
+     */
+    private val startupRefresh = java.util.concurrent.CountDownLatch(1)
+
+    /** Wait for the app start's refresh (a few ms, or none when nothing changed); not on the main thread. */
+    fun awaitStartupRefresh() {
+        if (!startupRefresh.await(STARTUP_REFRESH_WAIT_S, java.util.concurrent.TimeUnit.SECONDS)) {
+            Log.w(TAG, "startup refresh not done after ${STARTUP_REFRESH_WAIT_S}s; starting anyway")
+        }
+    }
+
+    private const val STARTUP_REFRESH_WAIT_S = 30L
+
+    private fun installEach(context: Context, store: InstallationStore) {
         for (installation in store.list()) {
             try {
                 installInto(context, store, installation.id) { line ->

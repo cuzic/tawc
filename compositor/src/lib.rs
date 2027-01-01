@@ -474,6 +474,7 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeRegisterA
     width: i32,
     height: i32,
 ) {
+    init_native_logging(); // it can come before nativeStartCompositor
     cache_jni_globals(&mut env);
     let activity_id = jstring_to_id(&mut env, activity_id);
 
@@ -490,7 +491,7 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeRegisterA
     let h = if height > 0 { height } else { unsafe { ndk_sys::ANativeWindow_getHeight(window_ptr as *mut _) } };
     info!("nativeRegisterActivitySurface({}): {}x{}", activity_id, w, h);
 
-    host::send_surface_event(SurfaceEvent::Register {
+    host::send_activity_event(SurfaceEvent::Register {
         activity_id,
         native_window: window_ptr as usize,
         width: w,
@@ -525,7 +526,7 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeOnActivit
 ) {
     let activity_id = jstring_to_id(&mut env, activity_id);
     info!("nativeOnActivitySurfaceChanged({}): {}x{}", activity_id, width, height);
-    host::send_surface_event(SurfaceEvent::SurfaceChanged { activity_id, width, height });
+    host::send_activity_event(SurfaceEvent::SurfaceChanged { activity_id, width, height });
 }
 
 #[unsafe(no_mangle)]
@@ -536,7 +537,7 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeOnActivit
 ) {
     let activity_id = jstring_to_id(&mut env, activity_id);
     info!("nativeOnActivitySurfaceDestroyed({})", activity_id);
-    host::send_surface_event(SurfaceEvent::SurfaceDestroyed { activity_id });
+    host::send_activity_event(SurfaceEvent::SurfaceDestroyed { activity_id });
 }
 
 #[unsafe(no_mangle)]
@@ -547,7 +548,7 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeOnActivit
 ) {
     let activity_id = jstring_to_id(&mut env, activity_id);
     info!("nativeOnActivityDestroyed({})", activity_id);
-    host::send_surface_event(SurfaceEvent::ActivityDestroyed { activity_id });
+    host::send_activity_event(SurfaceEvent::ActivityDestroyed { activity_id });
 }
 
 // ---------------------------------------------------------------------------
@@ -757,7 +758,7 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeOnActivit
 ) {
     let activity_id = jstring_to_id(&mut env, activity_id);
     info!("nativeOnActivityFocusChanged({}, {})", activity_id, has_focus);
-    host::send_surface_event(SurfaceEvent::FocusChanged { activity_id, has_focus });
+    host::send_activity_event(SurfaceEvent::FocusChanged { activity_id, has_focus });
 }
 
 #[unsafe(no_mangle)]
@@ -769,7 +770,7 @@ pub extern "system" fn Java_me_phie_tawc_compositor_NativeBridge_nativeOnActivit
 ) {
     let activity_id = jstring_to_id(&mut env, activity_id);
     info!("nativeOnActivityFullscreenChanged({}, {})", activity_id, fullscreen);
-    host::send_surface_event(SurfaceEvent::FullscreenChanged { activity_id, fullscreen });
+    host::send_activity_event(SurfaceEvent::FullscreenChanged { activity_id, fullscreen });
 }
 
 #[unsafe(no_mangle)]

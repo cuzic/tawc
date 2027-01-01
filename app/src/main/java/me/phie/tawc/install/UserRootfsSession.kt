@@ -24,6 +24,7 @@ internal object UserRootfsSession {
         // Nothing starts the compositor here: its sockets always accept,
         // and the first connection starts it.
         CompositorService.ensureActivation(context)
+        TawcInstaller.awaitStartupRefresh()
         // The hold follows the process, so no caller has to cooperate.
         val hold = SessionHolds.acquire(Reason.Command(commandLabel(command)))
         val proc = try {

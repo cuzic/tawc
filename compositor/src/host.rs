@@ -268,7 +268,32 @@ static SURFACE_EVENT_SENDER: OnceLock<Mutex<Option<Sender<SurfaceEvent>>>> = Onc
 /// compositor startup from `event_loop::run`.
 pub fn set_surface_event_sender(sender: Sender<SurfaceEvent>) {
     let cell = SURFACE_EVENT_SENDER.get_or_init(|| Mutex::new(None));
-    *cell.lock().unwrap() = Some(sender);
+    let mut slot = cell.lock().unwrap();
+    // Under the sender's lock, so none is sent past the ones kept.
+    for event in EARLY.lock().unwrap().drain(..) {
+        let _ = sender.send(event);
+    }
+    *slot = Some(sender);
+}
+
+/// An Activity's surface events that came with no compositor running: its
+/// `surfaceCreated` can come a few ms before `nativeStartCompositor` (the
+/// splash Activity and the compositor start together), and a lost
+/// `Register` left the splash up for good, the launch waiting on a host
+/// that never registered. The next compositor gets them, in order.
+static EARLY: Mutex<Vec<SurfaceEvent>> = Mutex::new(Vec::new());
+
+/// [`send_surface_event`] for an Activity's surface events, which are kept
+/// for the next compositor when none runs (see [`EARLY`]).
+pub fn send_activity_event(event: SurfaceEvent) {
+    let cell = SURFACE_EVENT_SENDER.get_or_init(|| Mutex::new(None));
+    let slot = cell.lock().unwrap();
+    match slot.as_ref() {
+        Some(sender) => {
+            let _ = sender.send(event);
+        }
+        None => EARLY.lock().unwrap().push(event),
+    }
 }
 
 /// Drop the sender. Called when the event loop exits.
