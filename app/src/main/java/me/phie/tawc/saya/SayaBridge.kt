@@ -131,7 +131,27 @@ object SayaBridge {
     private fun activeTab(tab: JSONObject) {
         val url = tab.optString("url")
         val title = tab.optString("title")
-        main.post { onActiveTab?.invoke(url, title) }
+        main.post { onActiveTab?.invoke(url, title); siteIcon(url) }
+    }
+
+    private var iconHost = "" // the host whose icon the card shows or is being fetched, main thread
+    /** The active tab's site icon (null: none, or not a web page); Chrome's window takes it when it gains focus too. */
+    var siteIconNow: android.graphics.Bitmap? = null
+        private set
+
+    /** The recents card shows the active tab's site (Netflix's icon, not Chrome's): fetched once per change of host, from the extension's page.icon. */
+    private fun siteIcon(url: String) {
+        val host = android.net.Uri.parse(url).host.takeIf { SayaShortcut.isWebUrl(url) }.orEmpty()
+        if (host == iconHost) return
+        iconHost = host
+        val show = { icon: android.graphics.Bitmap? -> siteIconNow = icon; (window?.get() as? me.phie.tawc.compositor.CompositorActivity)?.setSiteIcon(icon); Unit }
+        if (host.isEmpty()) return show(null)
+        val asked = send("page.icon") { reply ->
+            val b64 = reply.optJSONObject("result")?.optString("icon").orEmpty().takeIf { it.isNotEmpty() && it != "null" }
+            val icon = b64?.let { val b = android.util.Base64.decode(it, android.util.Base64.DEFAULT); android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size) }
+            if (iconHost == host) show(icon) // the tab may have moved on while the icon came
+        }
+        if (!asked) iconHost = "" // not connected: ask again at the next tab event
     }
 
     /** Page fullscreen drives the focused Activity's immersive mode (also the debug `set-page-fullscreen`). */

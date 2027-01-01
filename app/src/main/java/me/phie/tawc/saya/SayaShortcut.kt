@@ -94,11 +94,16 @@ internal object SayaShortcut {
             c.drawText(letter, PX / 2f, PX / 2f - (paint.descent() + paint.ascent()) / 2, paint)
         }
         // badge: inside the shown circle (radius 108 around the middle)
-        val cx = PX / 2f + 50f
-        val cy = PX / 2f + 50f
-        val r = 36f
-        paint.color = Color.WHITE
-        c.drawCircle(cx, cy, r + 4, paint)
+        badge(context, c, PX / 2f + 50f, PX / 2f + 50f, 36f)
+        return out
+    }
+
+    /** Saya's pea in a cream disc with a dark rim, centered on (cx, cy): the rim keeps it apart from any icon under it,
+     *  light ones too (the recents card's Chrome, a site's white icon). */
+    fun badge(context: Context, c: Canvas, cx: Float, cy: Float, r: Float) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = 0xFF202124.toInt()
+        c.drawCircle(cx, cy, r * 1.16f, paint)
         paint.color = ContextCompat.getColor(context, R.color.tawc_icon_bg)
         c.drawCircle(cx, cy, r, paint)
         ContextCompat.getDrawable(context, R.drawable.ic_tawc_logo)?.let { d ->
@@ -109,6 +114,5 @@ internal object SayaShortcut {
             d.draw(c)
             c.restore()
         }
-        return out
     }
 }

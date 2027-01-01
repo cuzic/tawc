@@ -95,6 +95,11 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
     private val metadataScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val taskIconCache = HashMap<String, Bitmap?>()
     private var taskMetadataVersion = 0
+    // Saya: the active tab's site icon shows on Chrome's card in place of Chrome's ([setSiteIcon])
+    private var siteIcon: Bitmap? = null
+    private var chromeTask = false
+    private var taskLabel = ""
+    private var taskIconPath = ""
 
     private var compositorService: CompositorService? = null
 
@@ -378,6 +383,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
             me.phie.tawc.saya.SayaBridge.activityId = activityId
             me.phie.tawc.saya.SayaBridge.window = java.lang.ref.WeakReference(this)
             me.phie.tawc.saya.SayaDevice.focused(this)
+            setSiteIcon(me.phie.tawc.saya.SayaBridge.siteIconNow) // a tab changed while another program had the focus
         }
         super.onWindowFocusChanged(hasFocus)
         if (!initialized) return
@@ -473,14 +479,27 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
                 window.appId.ifBlank { getString(me.phie.tawc.R.string.app_name) }
             }
         }
+        chromeTask = "chrom" in window.appId.lowercase() || "chrome" in window.desktopName.lowercase()
         applyTaskDescription(label, window.iconPath)
+    }
+
+    /** Saya: the active tab's site icon (null: none, or not a web page), for Chrome's card; another program's card keeps its own. */
+    fun setSiteIcon(icon: Bitmap?) {
+        if (siteIcon === icon) return
+        siteIcon = icon
+        if (chromeTask && taskLabel.isNotEmpty()) applyTaskDescription(taskLabel, taskIconPath)
     }
 
     /** Recents label and icon; the latest call wins over slower decodes. */
     private fun applyTaskDescription(label: String, iconPath: String) {
         val version = ++taskMetadataVersion
+        taskLabel = label
+        taskIconPath = iconPath
+        val site = siteIcon.takeIf { chromeTask }
         metadataScope.launch {
-            val icon = if (iconPath.isBlank()) {
+            val icon = if (site != null) {
+                site
+            } else if (iconPath.isBlank()) {
                 null
             } else if (taskIconCache.containsKey(iconPath)) {
                 taskIconCache[iconPath]
@@ -564,17 +583,14 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
             .putExtra(ShortcutLaunchActivity.EXTRA_LABEL, intent.getStringExtra(ShortcutLaunchActivity.EXTRA_LABEL)))
     }
 
-    /** Saya: the window's icon with Saya's in its lower right corner, so Saya's Chrome tells from Chrome. */
+    /** Saya: the window's (or site's) icon with Saya's in its lower right corner, so Saya's Chrome tells from Chrome. */
     private fun sayaBadged(icon: Bitmap): Bitmap {
         val size = taskIconSizePx()
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(out)
         canvas.drawBitmap(icon, null, android.graphics.Rect(0, 0, size, size), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-        val badge = size * 9 / 20
-        packageManager.getApplicationIcon(applicationInfo).apply {
-            setBounds(size - badge, size - badge, size, size)
-            draw(canvas)
-        }
+        val r = size * 0.24f // with its rim the badge spans over half the icon's edge (the pea a third): seen at a glance in recents
+        me.phie.tawc.saya.SayaShortcut.badge(this, canvas, size - r * 1.16f, size - r * 1.16f, r)
         return out
     }
 
