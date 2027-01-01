@@ -87,6 +87,7 @@ class SayaBar(context: Context) : LinearLayout(context) {
 
     // The tab menu is the bridge extension's page (menu.html): it lists the tabs and hands Android's items back as menu.run.
     private fun showMenu() {
+        peek.visibility = View.GONE
         // the menu is a page in the window, and in the mode touch on it would zoom instead
         if (SayaZoom.on) {
             SayaZoom.on = false
@@ -195,5 +196,27 @@ class SayaBar(context: Context) : LinearLayout(context) {
     /** Hidden while the page is fullscreen (immersive). */
     fun setImmersive(immersive: Boolean) {
         visibility = if (immersive) View.GONE else View.VISIBLE
+        if (!immersive) peek.visibility = View.GONE
+    }
+
+    /** The bar's "⋮" over the page's top left corner while the bar is hidden (fullscreen): a touch on the page shows it for a
+     *  few seconds, as a video player's controls. The caller puts it over the page. The top right is Ruby Captions' ⚙. */
+    val peek: Button = button("⋮", "メニュー") { showMenu() }.apply {
+        background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(0x99000000.toInt())
+            setStroke(dp(1), 0x99FFFFFF.toInt())
+        }
+        setOnLongClickListener { showFallbackMenu(); true }
+        visibility = View.GONE
+    }
+    private val hidePeek = Runnable { peek.visibility = View.GONE }
+
+    /** A touch on the page: in fullscreen, show [peek] for a few seconds more. */
+    fun pageTouched() {
+        if (visibility != View.GONE) return
+        peek.visibility = View.VISIBLE
+        peek.removeCallbacks(hidePeek)
+        peek.postDelayed(hidePeek, 3000)
     }
 }

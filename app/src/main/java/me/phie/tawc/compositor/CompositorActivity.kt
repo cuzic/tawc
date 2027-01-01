@@ -167,6 +167,10 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
                 addView(FrameLayout(context).apply {
                     addView(surfaceView)
                     addView(remoteCover)
+                    // fullscreen hides the bar: its "⋮" shows here for a moment on a touch (SayaBar.pageTouched)
+                    val dp = resources.displayMetrics.density
+                    addView(sayaBar.peek, FrameLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt(), android.view.Gravity.TOP or android.view.Gravity.START)
+                        .apply { setMargins((12 * dp).toInt(), (12 * dp).toInt(), 0, 0) })
                 }, android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f,
                 ))
@@ -190,6 +194,7 @@ class CompositorActivity : Activity(), SurfaceHolder.Callback {
         surfaceView.isFocusableInTouchMode = true
         surfaceView.requestFocus()
         surfaceView.setOnTouchListener { v, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) sayaBar.pageTouched()
             remoteTouch(event) || me.phie.tawc.saya.SayaZoom.onTouch(v, activityId, event) || dispatchTouchToCompositor(event)
         }
         showRemoteCover(me.phie.tawc.saya.SayaCastScreen.remote)
